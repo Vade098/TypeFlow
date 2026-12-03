@@ -7,8 +7,14 @@
   window.__pywebview_ready = false;
   window.currentMode = 'main';
 
-  const isPopupWindow = new URLSearchParams(window.location.search).get('popup') === '1' || (!window.go && !window.runtime);
+  const urlParams = new URLSearchParams(window.location.search);
+  const isPopupWindow = urlParams.get('popup') === '1' || (!window.go && !window.runtime);
+  const popupToken = urlParams.get('token') || '';
   window.isPopupWindow = isPopupWindow;
+
+  function popupHeaders(extra = {}) {
+    return popupToken ? Object.assign({ 'X-TypeFlow-Token': popupToken }, extra) : extra;
+  }
 
   // Helper to convert snake_case to PascalCase
   function snakeToPascal(str) {
@@ -26,7 +32,7 @@
           try {
             const resp = await fetch('/api/call', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: popupHeaders({ 'Content-Type': 'application/json' }),
               body: JSON.stringify({ method: prop, args: args })
             });
             const res = await resp.json();
@@ -147,7 +153,7 @@
         }
         if (isPopupWindow) {
           e.preventDefault();
-          fetch('/api/window/drag', { method: 'POST' }).catch(() => {});
+          fetch('/api/window/drag', { method: 'POST', headers: popupHeaders() }).catch(() => {});
         }
       });
 
@@ -155,7 +161,7 @@
         if (e.target.closest('.titlebar-ctrl-btn')) return;
         if (window.currentMode === 'trigger' || window.currentMode === 'main') {
           if (isPopupWindow) {
-            fetch('/api/window/toggle-max', { method: 'POST' }).catch(() => {});
+            fetch('/api/window/toggle-max', { method: 'POST', headers: popupHeaders() }).catch(() => {});
           } else if (window.runtime && window.runtime.WindowToggleMaximise) {
             window.runtime.WindowToggleMaximise();
           }
@@ -170,13 +176,13 @@
         const headerArea = e.target.closest('.palette-search-bar, .folders-header, .trigger-topbar, .tf-header');
         if (!headerArea || e.target.closest(interactiveSelector)) return;
         e.preventDefault();
-        fetch('/api/window/drag', { method: 'POST' }).catch(() => {});
+        fetch('/api/window/drag', { method: 'POST', headers: popupHeaders() }).catch(() => {});
       });
     }
 
     document.getElementById('titlebar-btn-min')?.addEventListener('click', () => {
       if (isPopupWindow) {
-        fetch('/api/window/close', { method: 'POST' }).catch(() => {});
+        fetch('/api/window/close', { method: 'POST', headers: popupHeaders() }).catch(() => {});
       } else {
         window.pywebview?.api?.close_window('main');
       }
@@ -184,7 +190,7 @@
 
     document.getElementById('titlebar-btn-max')?.addEventListener('click', () => {
       if (isPopupWindow) {
-        fetch('/api/window/toggle-max', { method: 'POST' }).catch(() => {});
+        fetch('/api/window/toggle-max', { method: 'POST', headers: popupHeaders() }).catch(() => {});
       } else if (window.runtime && window.runtime.WindowToggleMaximise) {
         window.runtime.WindowToggleMaximise();
       }
@@ -195,7 +201,7 @@
         if (window.currentMode === 'trigger') {
           window.pywebview?.api?.cancel_trigger_form();
         } else {
-          fetch('/api/window/close', { method: 'POST' }).catch(() => {});
+          fetch('/api/window/close', { method: 'POST', headers: popupHeaders() }).catch(() => {});
         }
       } else {
         if (window.currentMode === 'trigger') {

@@ -20,6 +20,8 @@ export function DeleteTemplate(arg1:string):Promise<boolean>;
 
 export function DuplicateTemplate(arg1:string):Promise<core.Template>;
 
+export function EmptyTrash():Promise<number>;
+
 export function ExitApp():Promise<void>;
 
 export function ExportData():Promise<string>;
@@ -39,6 +41,8 @@ export function GetStatus():Promise<{[key: string]: any}>;
 export function GetTemplate(arg1:string):Promise<core.Template>;
 
 export function GetTemplates():Promise<Array<core.Template>>;
+
+export function GetTrash():Promise<Array<core.Template>>;
 
 export function HideWindow():Promise<boolean>;
 
@@ -71,6 +75,8 @@ export function RenameTemplate(arg1:string,arg2:string):Promise<core.Template>;
 export function RenderTemplatePreview(arg1:Array<any>,arg2:{[key: string]: any}):Promise<string>;
 
 export function ResetStats():Promise<boolean>;
+
+export function RestoreTemplate(arg1:string):Promise<boolean>;
 
 export function SaveFolder(arg1:core.Folder):Promise<core.Folder>;
 

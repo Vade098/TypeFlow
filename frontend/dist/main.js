@@ -12,23 +12,16 @@ let isPaused = false;
 let folderCollapsedState = {};
 let draggedTreeItem = null;
 
-// Layout map for cross-keyboard search in JS
-const EN_RU = {
-  '`':'ё','~':'Ё','q':'й','w':'ц','e':'у','r':'к','t':'е','y':'н','u':'г','i':'ш','o':'щ','p':'з','[':'х','{':'Х',']':'ъ','}':'Ъ',
-  'a':'ф','s':'ы','d':'в','f':'а','g':'п','h':'р','j':'о','k':'л','l':'д',';':'ж',':':'Ж','\'':'э','"':'Э',
-  'z':'я','x':'ч','c':'с','v':'м','b':'и','n':'т','m':'ь',',':'б','<':'Б','.':'ю','>':'Ю','/':'.','?':','
-};
-const RU_EN = {};
-for (const [en, ru] of Object.entries(EN_RU)) {
-  RU_EN[ru] = en;
-}
-
-function convertLayout(str, direction = 'both') {
-  if (!str) return '';
-  const toRu = str.split('').map(c => EN_RU[c] || c).join('');
-  const toEn = str.split('').map(c => RU_EN[c] || c).join('');
-  return { original: str, toRu, toEn };
-}
+// Shared utilities from utils.js
+const {
+  EN_RU,
+  RU_EN,
+  escapeHtml,
+  convertLayout,
+  matchesSearchMultiWord,
+  matchesSearch,
+  formatAutoTime
+} = window.TypeFlowUtils;
 
 function buildTemplateSearchIndex(t) {
   if (t._searchIndex) return t._searchIndex;
@@ -66,58 +59,10 @@ function buildTemplateSearchIndex(t) {
   return idx;
 }
 
-function matchesSearchMultiWord(query, target) {
-  if (!query || !query.trim()) return true;
-  if (!target) return false;
-
-  const words = query.trim().split(/\s+/).filter(w => w.length > 0);
-  if (words.length === 0) return true;
-
-  const tLower = target.toLowerCase();
-  for (const w of words) {
-    const wLower = w.toLowerCase();
-    if (tLower.includes(wLower)) {
-      continue;
-    }
-    const conv = convertLayout(wLower);
-    const inRu = conv.toRu && tLower.includes(conv.toRu.toLowerCase());
-    const inEn = conv.toEn && tLower.includes(conv.toEn.toLowerCase());
-    if (!inRu && !inEn) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function matchesSearch(query, target) {
-  return matchesSearchMultiWord(query, target);
-}
-
 function templateMatchesSearch(query, t) {
   if (!query || !query.trim()) return true;
   const index = buildTemplateSearchIndex(t);
   return matchesSearchMultiWord(query, index);
-}
-
-// Auto-time formatting helper: e.g. "13 31" or "1331" -> "13:31"
-function formatAutoTime(val) {
-  if (!val) return '';
-  const s = String(val).trim();
-  const spaceMatch = s.match(/^(\d{1,2})\s+(\d{2})$/);
-  if (spaceMatch) {
-    const h = spaceMatch[1].padStart(2, '0');
-    const m = spaceMatch[2];
-    return `${h}:${m}`;
-  }
-  const fourMatch = s.match(/^(\d{2})(\d{2})$/);
-  if (fourMatch) {
-    return `${fourMatch[1]}:${fourMatch[2]}`;
-  }
-  const threeMatch = s.match(/^(\d{1})(\d{2})$/);
-  if (threeMatch) {
-    return `0${threeMatch[1]}:${threeMatch[2]}`;
-  }
-  return s;
 }
 
 // Icon Injection Helper
@@ -138,7 +83,7 @@ function showToast(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = 'toast';
   const icon = type === 'success' ? window.icons.check : (type === 'error' ? window.icons.x : window.icons.sparkles);
-  toast.innerHTML = `<span>${icon}</span><span>${message}</span>`;
+  toast.innerHTML = `<span>${icon}</span><span>${escapeHtml(message)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = '0';
@@ -2601,6 +2546,7 @@ async function selectTemplate(templateId) {
   document.getElementById('tpl-breadcrumb-id').innerText = template.file_name || template.id;
   document.getElementById('tpl-title-input').value = template.title || '';
   document.getElementById('tpl-trigger-input').value = template.trigger || '';
+  updateTriggerConflictWarning(template.trigger || '');
   const triggerKeySelect = document.getElementById('tpl-trigger-key-select');
   if (triggerKeySelect) {
     triggerKeySelect.value = template.trigger_key || 'default';
@@ -2706,6 +2652,7 @@ function openModal(modalId) {
     el.classList.add('open');
   }
 }
+window.openModal = openModal;
 
 function closeModal(modalId) {
   const el = document.getElementById(modalId);
@@ -2717,6 +2664,26 @@ function closeModal(modalId) {
       card.dataset.dragY = '0';
       card.style.transform = '';
     }
+  }
+}
+window.closeModal = closeModal;
+
+function updateTriggerConflictWarning(triggerVal) {
+  const warnEl = document.getElementById('tpl-trigger-warning');
+  if (!warnEl) return;
+  const clean = (triggerVal || '').trim();
+  if (!clean) {
+    warnEl.style.display = 'none';
+    warnEl.textContent = '';
+    return;
+  }
+  const dupes = templates.filter(t => t.id !== selectedTemplateId && (t.trigger || '').trim() === clean);
+  if (dupes.length > 0) {
+    warnEl.textContent = `Дубликат триггера: «${dupes[0].title || dupes[0].id}»`;
+    warnEl.style.display = 'inline-block';
+  } else {
+    warnEl.style.display = 'none';
+    warnEl.textContent = '';
   }
 }
 
@@ -2798,35 +2765,25 @@ async function openStatsModal() {
   openModal('modal-stats');
 }
 
-// Settings Modal
-async function openSettingsModal() {
-  if (window.pywebview && window.pywebview.api) {
-    const s = await window.pywebview.api.get_settings();
-    document.getElementById('setting-paste-delay').value = s.paste_delay_ms || 15;
-    document.getElementById('setting-restore-delay').value = s.restore_delay_ms || 120;
-    if (s.instant_mode !== undefined) {
-      document.getElementById('opt-instant').checked = s.instant_mode;
-      document.getElementById('opt-delimiters').checked = !s.instant_mode;
-    }
-  }
-  openModal('modal-settings');
+// Settings Modal (delegates to settings_trash.js)
+function openSettingsModal() {
+  return window.TypeFlowSettings.openSettingsModal();
 }
 
-async function saveSettingsFromModal() {
-  const pasteDelay = parseInt(document.getElementById('setting-paste-delay').value, 10) || 15;
-  const restoreDelay = parseInt(document.getElementById('setting-restore-delay').value, 10) || 120;
-  const instantMode = document.getElementById('opt-instant').checked;
-
-  if (window.pywebview && window.pywebview.api) {
-    await window.pywebview.api.save_settings({
-      paste_delay_ms: pasteDelay,
-      restore_delay_ms: restoreDelay,
-      instant_mode: instantMode
-    });
-    showToast('Настройки сохранены', 'success');
-  }
-  closeModal('modal-settings');
+function saveSettingsFromModal() {
+  return window.TypeFlowSettings.saveSettingsFromModal();
 }
+
+window.refreshAllData = async function() {
+  if (!window.pywebview?.api) return;
+  const [fList, tList] = await Promise.all([
+    window.pywebview.api.get_folders(),
+    window.pywebview.api.get_templates()
+  ]);
+  folders = fList || [];
+  templates = tList || [];
+  renderTree();
+};
 
 // Backup Export / Import Modal
 async function openBackupModal() {
@@ -2942,16 +2899,7 @@ async function submitPhraseImport() {
   }
 }
 
-// Utilities
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
+// Utilities (escapeHtml provided by utils.js)
 
 // ============================================================================
 // Calculator Builder Modal Logic
@@ -3716,7 +3664,10 @@ function initListeners() {
 
   // Template metadata auto-save listeners
   document.getElementById('tpl-title-input')?.addEventListener('input', scheduleAutoSave);
-  document.getElementById('tpl-trigger-input')?.addEventListener('input', scheduleAutoSave);
+  document.getElementById('tpl-trigger-input')?.addEventListener('input', (e) => {
+    updateTriggerConflictWarning(e.target.value);
+    scheduleAutoSave();
+  });
   document.getElementById('tpl-trigger-key-select')?.addEventListener('change', scheduleAutoSave);
   document.getElementById('tpl-folder-select')?.addEventListener('change', scheduleAutoSave);
 

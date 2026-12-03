@@ -156,6 +156,7 @@ func (e *TypeFlowEngine) ReloadTemplates() {
 				}
 			}
 			e.Hook.Delimiters = delims
+			e.Hook.SetHotkeys(settings.HotkeySearch, settings.HotkeyCapture, settings.HotkeyFolders)
 		}
 	}
 

@@ -102,6 +102,13 @@ func (a *WailsApp) startup(ctx context.Context) {
 	a.popup.Start()
 	a.systemApp.Start()
 
+	// Create daily backup in background if enabled (with 7-day retention)
+	go func() {
+		if st, err := a.storage.LoadSettings(); err == nil && st.BackupEnabled {
+			_, _ = a.storage.CreateDailyBackup(false)
+		}
+	}()
+
 	// Show main window on initial launch
 	go func() {
 		time.Sleep(100 * time.Millisecond)
@@ -129,29 +136,50 @@ func (a *WailsApp) beforeClose(ctx context.Context) (prevent bool) {
 
 // ExitApp performs clean shutdown and terminates the process.
 func (a *WailsApp) ExitApp() {
-	go func() {
-		time.Sleep(250 * time.Millisecond)
-		os.Exit(0)
-	}()
-
-	a.isQuitting.Store(true)
+	if !a.isQuitting.CompareAndSwap(false, true) {
+		return
+	}
 
 	if a.systemApp != nil && a.systemApp.Tray != nil {
 		a.systemApp.Tray.DeleteIcon()
 	}
 
 	go func() {
-		if a.systemApp != nil {
-			a.systemApp.Stop()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if a.systemApp != nil {
+				a.systemApp.Stop()
+			}
+			if a.popup != nil {
+				shutCtx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+				defer cancel()
+				a.popup.Stop(shutCtx)
+			}
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
 		}
+
 		if a.ctx != nil {
 			runtime.Quit(a.ctx)
 		}
+		time.Sleep(500 * time.Millisecond)
+		os.Exit(0)
 	}()
 }
 
 func (a *WailsApp) shutdown(ctx context.Context) {
-	a.systemApp.Stop()
+	if a.systemApp != nil {
+		a.systemApp.Stop()
+	}
+	if a.popup != nil {
+		shutCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer cancel()
+		a.popup.Stop(shutCtx)
+	}
 }
 
 // ----------------------------------------------------
@@ -446,6 +474,22 @@ func (a *WailsApp) DeleteTemplate(id string) (bool, error) {
 	return true, nil
 }
 
+func (a *WailsApp) GetTrash() ([]core.Template, error) {
+	return a.storage.ListTrash()
+}
+
+func (a *WailsApp) RestoreTemplate(id string) (bool, error) {
+	if err := a.storage.RestoreTemplate(id); err != nil {
+		return false, err
+	}
+	a.systemApp.Engine.ReloadTemplates()
+	return true, nil
+}
+
+func (a *WailsApp) EmptyTrash() (int, error) {
+	return a.storage.EmptyTrash()
+}
+
 func (a *WailsApp) DuplicateTemplate(id string) (*core.Template, error) {
 	tpl, err := a.storage.DuplicateTemplate(id)
 	if err != nil {
@@ -682,7 +726,16 @@ func (a *WailsApp) SaveSettings(settings core.Settings) (bool, error) {
 		if settings.HotkeyToggle == "" {
 			settings.HotkeyToggle = existing.HotkeyToggle
 		}
-		if settings.BackupKeepDays == 0 {
+		if settings.HotkeySearch == "" {
+			settings.HotkeySearch = existing.HotkeySearch
+		}
+		if settings.HotkeyCapture == "" {
+			settings.HotkeyCapture = existing.HotkeyCapture
+		}
+		if settings.HotkeyFolders == "" {
+			settings.HotkeyFolders = existing.HotkeyFolders
+		}
+		if settings.BackupKeepDays <= 0 {
 			settings.BackupKeepDays = existing.BackupKeepDays
 		}
 		if len(settings.Delimiters) == 0 {

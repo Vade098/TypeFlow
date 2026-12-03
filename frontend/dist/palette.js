@@ -104,15 +104,7 @@
     });
   }
 
-  function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
-  }
+  const escapeHtml = window.TypeFlowUtils.escapeHtml;
 
   async function loadData() {
     if (window.pywebview && window.pywebview.api) {

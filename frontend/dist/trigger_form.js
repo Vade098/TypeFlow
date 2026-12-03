@@ -92,16 +92,8 @@ function getCalcVariables(b, existingInputIds) {
   return vars.filter(v => !existingInputIds.has(v.id));
 }
 
-// Escape HTML helper
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
+// Escape HTML helper (delegates to shared utils.js)
+const escapeHtml = window.TypeFlowUtils.escapeHtml;
 
 // Icon Renderer
 function renderIcons() {
@@ -119,7 +111,7 @@ function showToast(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = 'toast';
   const icon = type === 'success' ? window.icons.check : (type === 'error' ? window.icons.x : window.icons.sparkles);
-  toast.innerHTML = `<span>${icon}</span><span>${message}</span>`;
+  toast.innerHTML = `<span>${icon}</span><span>${escapeHtml(message)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = '0';
@@ -480,7 +472,7 @@ function renderFormUI() {
 
           const td = document.createElement('td');
           td.className = `matrix-cell-clickable ${isSelected ? 'is-selected' : ''}`;
-          td.innerHTML = `<input type="radio" name="mradio_${b.id}_${escapeHtml(row)}" class="custom-radio" ${isSelected ? 'checked' : ''}>`;
+          td.innerHTML = `<input type="radio" name="mradio_${escapeHtml(b.id)}_${escapeHtml(row)}" class="custom-radio" ${isSelected ? 'checked' : ''}>`;
 
           // STRICT REQUIREMENT: "в matrix_radio повторный клик снимает выбор"
           td.addEventListener('click', async (e) => {

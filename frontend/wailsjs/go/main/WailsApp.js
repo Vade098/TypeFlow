@@ -38,6 +38,10 @@ export function DuplicateTemplate(arg1) {
   return window['go']['main']['WailsApp']['DuplicateTemplate'](arg1);
 }
 
+export function EmptyTrash() {
+  return window['go']['main']['WailsApp']['EmptyTrash']();
+}
+
 export function ExitApp() {
   return window['go']['main']['WailsApp']['ExitApp']();
 }
@@ -76,6 +80,10 @@ export function GetTemplate(arg1) {
 
 export function GetTemplates() {
   return window['go']['main']['WailsApp']['GetTemplates']();
+}
+
+export function GetTrash() {
+  return window['go']['main']['WailsApp']['GetTrash']();
 }
 
 export function HideWindow() {
@@ -140,6 +148,10 @@ export function RenderTemplatePreview(arg1, arg2) {
 
 export function ResetStats() {
   return window['go']['main']['WailsApp']['ResetStats']();
+}
+
+export function RestoreTemplate(arg1) {
+  return window['go']['main']['WailsApp']['RestoreTemplate'](arg1);
 }
 
 export function SaveFolder(arg1) {

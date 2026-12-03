@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="wails_bridge.js"></script>
   <script src="icons.js"></script>
+  <script src="utils.js"></script>
 </head>
 <body style="background-color: var(--bg-app); margin: 0; padding: 0; overflow: hidden;">
   <!-- Unified Custom Titlebar (Frameless) -->
@@ -65,6 +66,10 @@
         <button id="btn-open-stats" class="btn btn-secondary btn-sm" title="Статистика использования">
           <span class="btn-icon-slot" data-icon="barChart"></span>
           <span>Статистика</span>
+        </button>
+        <button id="btn-open-trash" class="btn btn-secondary btn-sm" title="Корзина удалённых шаблонов">
+          <span class="btn-icon-slot" data-icon="trash"></span>
+          <span>Корзина</span>
         </button>
         <button id="btn-open-settings" class="btn btn-secondary btn-sm" title="Настройки приложения">
           <span class="btn-icon-slot" data-icon="settings"></span>
@@ -135,7 +140,7 @@
               </div>
               <div class="template-header-title">
                 <input type="text" id="tpl-title-input" class="template-title-input" placeholder="Название протокола" autocomplete="off" title="Нажмите для редактирования названия">
-                <div class="template-trigger-wrapper" style="display: flex; align-items: center; gap: 6px;">
+                <div class="template-trigger-wrapper" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <span style="font-size: 11px; color: var(--text-muted);">Триггер:</span>
                   <input type="text" id="tpl-trigger-input" class="template-trigger-input" placeholder="напр. ;бца" autocomplete="off" title="Триггер быстрого вызова">
                   <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Клавиша:</span>
@@ -146,6 +151,7 @@
                     <option value="tab">Табуляция (Tab)</option>
                     <option value="enter">Ввод (Enter)</option>
                   </select>
+                  <span id="tpl-trigger-warning" style="display: none; font-size: 11px; color: var(--status-danger-text); background: rgba(239,68,68,0.12); padding: 2px 8px; border-radius: 4px;"></span>
                 </div>
               </div>
             </div>
@@ -563,18 +569,32 @@
         <div class="form-group">
           <label class="form-label">Горячие клавиши системы</label>
           <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
               <span>Командная палитра и быстрый поиск</span>
-              <kbd>Alt+Space</kbd>
+              <input type="text" id="setting-hotkey-search" class="form-input" style="width: 140px; height: 26px; font-family: var(--font-mono); font-size: 11.5px; text-align: center;" value="Alt+Space" placeholder="Alt+Space">
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
               <span>Захват выделенного текста во «Входящие»</span>
-              <kbd>Ctrl+Alt+S</kbd>
+              <input type="text" id="setting-hotkey-capture" class="form-input" style="width: 140px; height: 26px; font-family: var(--font-mono); font-size: 11.5px; text-align: center;" value="Ctrl+Alt+S" placeholder="Ctrl+Alt+S">
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
               <span>Быстрое переключение активности папок</span>
-              <kbd>Ctrl+Alt+F</kbd>
+              <input type="text" id="setting-hotkey-folders" class="form-input" style="width: 140px; height: 26px; font-family: var(--font-mono); font-size: 11.5px; text-align: center;" value="Ctrl+Alt+F" placeholder="Ctrl+Alt+F">
             </div>
+            <div id="setting-hotkey-conflict" style="display: none; font-size: 11.5px; color: var(--status-danger-text); padding: 6px 8px; background: rgba(239,68,68,0.12); border-radius: var(--radius-sm);"></div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end;">
+          <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12.5px;">
+              <input type="checkbox" id="setting-backup-enabled" checked>
+              <span>Ежедневный автобэкап</span>
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Хранить бэкапы (дней)</label>
+            <input type="number" id="setting-backup-keep-days" class="form-input" value="7" min="1" max="365">
           </div>
         </div>
       </div>
@@ -1425,6 +1445,29 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Component Scripts -->
+  <!-- Trash Modal -->
+  <div id="modal-trash" class="modal-overlay">
+    <div class="modal-card" style="width: 540px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="trash"></span>
+          <span>Корзина удалённых шаблонов</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-trash">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="trash-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-empty-trash" class="btn btn-secondary" style="color: var(--status-danger-text);">Очистить корзину</button>
+        <button class="btn btn-primary btn-close-modal" data-modal="modal-trash">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="settings_trash.js"></script>
   <script src="main.js"></script>
   <script src="trigger_form.js"></script>
   <script src="palette.js"></script>

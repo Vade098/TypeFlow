@@ -113,6 +113,78 @@ type HookEvent struct {
 	BackspacesCount int
 }
 
+// HotkeyBinding represents a parsed global hotkey combination.
+type HotkeyBinding struct {
+	Ctrl  bool
+	Alt   bool
+	Shift bool
+	Win   bool
+	VK    uint32
+}
+
+type hotkeyConfig struct {
+	Search  HotkeyBinding
+	Capture HotkeyBinding
+	Folders HotkeyBinding
+}
+
+// ParseHotkey parses a hotkey string like "Alt+Space" or "Ctrl+Alt+S".
+func ParseHotkey(spec string) (HotkeyBinding, bool) {
+	var b HotkeyBinding
+	parts := strings.Split(spec, "+")
+	for _, raw := range parts {
+		p := strings.TrimSpace(strings.ToUpper(raw))
+		if p == "" {
+			continue
+		}
+		switch p {
+		case "CTRL", "CONTROL":
+			b.Ctrl = true
+		case "ALT", "MENU":
+			b.Alt = true
+		case "SHIFT":
+			b.Shift = true
+		case "WIN", "META", "SUPER":
+			b.Win = true
+		case "SPACE":
+			b.VK = VK_SPACE
+		case "TAB":
+			b.VK = VK_TAB
+		case "ENTER", "RETURN":
+			b.VK = VK_RETURN
+		case "ESC", "ESCAPE":
+			b.VK = VK_ESCAPE
+		default:
+			if len(p) == 1 {
+				ch := p[0]
+				if (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+					b.VK = uint32(ch)
+				}
+			} else if strings.HasPrefix(p, "F") && len(p) <= 3 {
+				// F1..F12 (VK_F1 = 0x70)
+				n := 0
+				for i := 1; i < len(p); i++ {
+					if p[i] >= '0' && p[i] <= '9' {
+						n = n*10 + int(p[i]-'0')
+					} else {
+						n = 0
+						break
+					}
+				}
+				if n >= 1 && n <= 12 {
+					b.VK = uint32(0x70 + n - 1)
+				}
+			}
+		}
+	}
+	return b, b.VK != 0
+}
+
+func (b HotkeyBinding) matches(ctrl, alt, shift, win bool, vk uint32) bool {
+	return b.VK != 0 && b.VK == vk &&
+		b.Ctrl == ctrl && b.Alt == alt && b.Shift == shift && b.Win == win
+}
+
 // KeyboardHook captures keystrokes, tracks active triggers, and handles hotkeys.
 type KeyboardHook struct {
 	GetActiveTemplates func() []core.Template
@@ -128,6 +200,7 @@ type KeyboardHook struct {
 	lastFgWindow  uintptr
 
 	cache         atomic.Pointer[TriggerCache]
+	hotkeys       atomic.Pointer[hotkeyConfig]
 	eventChan     chan HookEvent
 	stopDispatch  chan struct{}
 	dispatchDone  chan struct{}
@@ -190,11 +263,33 @@ func NewKeyboardHook(
 		Triggers: make(map[string]*core.Template),
 		Lengths:  nil,
 	})
+	h.SetHotkeys("Alt+Space", "Ctrl+Alt+S", "Ctrl+Alt+F")
 
 	// Start event dispatcher goroutine
 	go h.runDispatcher()
 
 	return h
+}
+
+// SetHotkeys updates the global hotkey bindings used by the keyboard hook.
+func (h *KeyboardHook) SetHotkeys(searchSpec, captureSpec, foldersSpec string) {
+	search, ok := ParseHotkey(searchSpec)
+	if !ok {
+		search, _ = ParseHotkey("Alt+Space")
+	}
+	capture, ok := ParseHotkey(captureSpec)
+	if !ok {
+		capture, _ = ParseHotkey("Ctrl+Alt+S")
+	}
+	folders, ok := ParseHotkey(foldersSpec)
+	if !ok {
+		folders, _ = ParseHotkey("Ctrl+Alt+F")
+	}
+	h.hotkeys.Store(&hotkeyConfig{
+		Search:  search,
+		Capture: capture,
+		Folders: folders,
+	})
 }
 
 // SetActiveTemplates updates the precompiled trigger cache for fast O(1) matching.
@@ -600,25 +695,22 @@ func lowLevelKeyboardProc(nCode uintptr, wParam uintptr, lParam uintptr) uintptr
 	// ----------------------------------------------------
 	// Global Hotkeys
 	// ----------------------------------------------------
-	// 1. Quick Search: Alt+Space
-	if altDown && !ctrlDown && !shiftDown && !winDown && vk == VK_SPACE {
-		h.ClearBuffer()
-		h.TriggerHotkey("search")
-		return 1 // Suppress so Windows doesn't show system menu
-	}
-
-	// 2. Capture selected text to "Входящие": Ctrl+Alt+S
-	if ctrlDown && altDown && !shiftDown && !winDown && vk == VK_S {
-		h.ClearBuffer()
-		h.TriggerHotkey("capture")
-		return 1 // Suppress
-	}
-
-	// 3. Quick toggle active folders: Ctrl+Alt+F
-	if ctrlDown && altDown && !shiftDown && !winDown && vk == VK_F {
-		h.ClearBuffer()
-		h.TriggerHotkey("toggle_folders")
-		return 1 // Suppress
+	if hk := h.hotkeys.Load(); hk != nil {
+		if hk.Search.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
+			h.ClearBuffer()
+			h.TriggerHotkey("search")
+			return 1
+		}
+		if hk.Capture.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
+			h.ClearBuffer()
+			h.TriggerHotkey("capture")
+			return 1
+		}
+		if hk.Folders.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
+			h.ClearBuffer()
+			h.TriggerHotkey("toggle_folders")
+			return 1
+		}
 	}
 
 	// If Ctrl or Alt or Win is held (other than hotkeys), clear buffer for copy/paste/cut/select-all

@@ -155,6 +155,9 @@ export namespace core {
 	    theme: string;
 	    font_size: number;
 	    hotkey_toggle: string;
+	    hotkey_search: string;
+	    hotkey_capture: string;
+	    hotkey_folders: string;
 	    backup_enabled: boolean;
 	    backup_keep_days: number;
 	    close_after_insert: boolean;
@@ -177,6 +180,9 @@ export namespace core {
 	        this.theme = source["theme"];
 	        this.font_size = source["font_size"];
 	        this.hotkey_toggle = source["hotkey_toggle"];
+	        this.hotkey_search = source["hotkey_search"];
+	        this.hotkey_capture = source["hotkey_capture"];
+	        this.hotkey_folders = source["hotkey_folders"];
 	        this.backup_enabled = source["backup_enabled"];
 	        this.backup_keep_days = source["backup_keep_days"];
 	        this.close_after_insert = source["close_after_insert"];

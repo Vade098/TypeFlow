@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -61,6 +65,26 @@ type PopupWindow struct {
 	isReady    atomic.Bool
 	targetHwnd uintptr
 	respChan   chan *string
+	authToken  string
+}
+
+func generatePopupToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func (p *PopupWindow) requireToken(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("X-TypeFlow-Token")
+		if len(tok) == 0 || subtle.ConstantTimeCompare([]byte(tok), []byte(p.authToken)) != 1 {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next(w, r)
+	}
 }
 
 // NewPopupWindow creates and configures the popup window server and state.
@@ -68,6 +92,7 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 	popup := &PopupWindow{
 		app:       app,
 		readyChan: make(chan struct{}),
+		authToken: generatePopupToken(),
 	}
 	globalPopupWindow = popup
 
@@ -88,7 +113,7 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 	mux := http.NewServeMux()
 
 	// 1. API Call Proxy
-	mux.HandleFunc("/api/call", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/call", popup.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -109,10 +134,10 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": res})
-	})
+	}))
 
 	// 2. Window Dragging
-	mux.HandleFunc("/api/window/drag", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/window/drag", popup.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		popup.mu.Lock()
 		wv := popup.wv
 		hwnd := popup.hwnd
@@ -123,10 +148,10 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 			})
 		}
 		w.WriteHeader(http.StatusOK)
-	})
+	}))
 
 	// 3. Window Toggle Maximize
-	mux.HandleFunc("/api/window/toggle-max", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/window/toggle-max", popup.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		popup.mu.Lock()
 		hwnd := popup.hwnd
 		popup.mu.Unlock()
@@ -134,13 +159,13 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 			system.ToggleMaximize(hwnd)
 		}
 		w.WriteHeader(http.StatusOK)
-	})
+	}))
 
 	// 4. Window Close
-	mux.HandleFunc("/api/window/close", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/window/close", popup.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		popup.Hide()
 		w.WriteHeader(http.StatusOK)
-	})
+	}))
 
 	// 5. Embedded Assets
 	if subFS != nil {
@@ -205,8 +230,8 @@ func (p *PopupWindow) Start() {
 		// Initially hidden
 		system.SetWindowPos(hwnd, system.HWND_TOPMOST, 0, 0, 820, 520, system.SWP_NOMOVE|system.SWP_NOSIZE|system.SWP_FRAMECHANGED|system.SWP_HIDEWINDOW)
 
-		// Navigate to embedded frontend on local HTTP server
-		wv.Navigate(fmt.Sprintf("%s/index.html?popup=1", p.baseURL))
+		// Navigate to embedded frontend on local HTTP server with per-session auth token
+		wv.Navigate(fmt.Sprintf("%s/index.html?popup=1&token=%s", p.baseURL, p.authToken))
 
 		p.isReady.Store(true)
 		close(p.readyChan)
@@ -465,6 +490,19 @@ func (p *PopupWindow) callWailsMethod(methodName string, args []json.RawMessage)
 	}
 
 	return results[0].Interface(), nil
+}
+
+// Stop gracefully shuts down the popup HTTP server and WebView2 window.
+func (p *PopupWindow) Stop(ctx context.Context) {
+	if p.server != nil {
+		_ = p.server.Shutdown(ctx)
+	}
+	p.mu.Lock()
+	wv := p.wv
+	p.mu.Unlock()
+	if wv != nil {
+		wv.Terminate()
+	}
 }
 
 func snakeToPascal(str string) string {

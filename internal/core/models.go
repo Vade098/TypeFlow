@@ -116,6 +116,9 @@ type Settings struct {
 	Theme                 string          `json:"theme"`
 	FontSize              int             `json:"font_size"`
 	HotkeyToggle          string          `json:"hotkey_toggle"`
+	HotkeySearch          string          `json:"hotkey_search"`
+	HotkeyCapture         string          `json:"hotkey_capture"`
+	HotkeyFolders         string          `json:"hotkey_folders"`
 	BackupEnabled         bool            `json:"backup_enabled"`
 	BackupKeepDays        int             `json:"backup_keep_days"`
 	CloseAfterInsert      bool            `json:"close_after_insert"`
@@ -136,8 +139,11 @@ func DefaultSettings() Settings {
 		Theme:                 "light",
 		FontSize:              14,
 		HotkeyToggle:          "Ctrl+Space",
+		HotkeySearch:          "Alt+Space",
+		HotkeyCapture:         "Ctrl+Alt+S",
+		HotkeyFolders:         "Ctrl+Alt+F",
 		BackupEnabled:         true,
-		BackupKeepDays:        30,
+		BackupKeepDays:        7,
 		CloseAfterInsert:      true,
 		InstantMode:           false,
 		DefaultPasteDelayMs:   15,

@@ -14,11 +14,14 @@ var (
 	procGetClipboardData           = modUser32.NewProc("GetClipboardData")
 	procSetClipboardData           = modUser32.NewProc("SetClipboardData")
 	procIsClipboardFormatAvailable = modUser32.NewProc("IsClipboardFormatAvailable")
+	procCountClipboardFormats      = modUser32.NewProc("CountClipboardFormats")
+	procEnumClipboardFormats       = modUser32.NewProc("EnumClipboardFormats")
 
 	procGlobalAlloc  = modKernel32.NewProc("GlobalAlloc")
 	procGlobalLock   = modKernel32.NewProc("GlobalLock")
 	procGlobalUnlock = modKernel32.NewProc("GlobalUnlock")
 	procGlobalFree   = modKernel32.NewProc("GlobalFree")
+	procGlobalSize   = modKernel32.NewProc("GlobalSize")
 )
 
 const (
@@ -149,6 +152,113 @@ func (cm *ClipboardManager) Clear() bool {
 	return ret != 0
 }
 
+type clipboardFormatEntry struct {
+	format uintptr
+	data   []byte
+}
+
+func isNonHGlobalFormat(format uintptr) bool {
+	switch format {
+	case 2, // CF_BITMAP
+		3,      // CF_METAFILEPICT
+		9,      // CF_PALETTE
+		14,     // CF_ENHMETAFILE
+		0x0080, // CF_OWNERDISPLAY
+		0x0082, // CF_DSPBITMAP
+		0x0083, // CF_DSPMETAFILEPICT
+		0x008E: // CF_DSPENHMETAFILE
+		return true
+	}
+	return false
+}
+
+func (cm *ClipboardManager) snapshotClipboard() (entries []clipboardFormatEntry, hadAny bool) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	if !cm.openClipboard() {
+		return nil, false
+	}
+	defer procCloseClipboard.Call()
+
+	count, _, _ := procCountClipboardFormats.Call()
+	if count == 0 {
+		return nil, false
+	}
+	hadAny = true
+
+	var format uintptr
+	for {
+		next, _, _ := procEnumClipboardFormats.Call(format)
+		if next == 0 {
+			break
+		}
+		format = next
+		if isNonHGlobalFormat(format) {
+			continue
+		}
+		hData, _, _ := procGetClipboardData.Call(format)
+		if hData == 0 {
+			continue
+		}
+		size, _, _ := procGlobalSize.Call(hData)
+		if size == 0 || size > 32*1024*1024 { // cap at 32MB per format for safety
+			continue
+		}
+		pData, _, _ := procGlobalLock.Call(hData)
+		if pData == 0 {
+			continue
+		}
+		src := unsafe.Slice((*byte)(unsafe.Pointer(pData)), int(size))
+		buf := make([]byte, len(src))
+		copy(buf, src)
+		procGlobalUnlock.Call(hData)
+		entries = append(entries, clipboardFormatEntry{format: format, data: buf})
+	}
+	return entries, hadAny
+}
+
+func (cm *ClipboardManager) restoreSnapshot(entries []clipboardFormatEntry) bool {
+	if len(entries) == 0 {
+		return false
+	}
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	if !cm.openClipboard() {
+		return false
+	}
+	defer procCloseClipboard.Call()
+
+	procEmptyClipboard.Call()
+	restored := false
+	for _, entry := range entries {
+		if len(entry.data) == 0 {
+			continue
+		}
+		hMem, _, _ := procGlobalAlloc.Call(GMEM_MOVEABLE, uintptr(len(entry.data)))
+		if hMem == 0 {
+			continue
+		}
+		pMem, _, _ := procGlobalLock.Call(hMem)
+		if pMem == 0 {
+			procGlobalFree.Call(hMem)
+			continue
+		}
+		dst := unsafe.Slice((*byte)(unsafe.Pointer(pMem)), len(entry.data))
+		copy(dst, entry.data)
+		procGlobalUnlock.Call(hMem)
+
+		ret, _, _ := procSetClipboardData.Call(entry.format, hMem)
+		if ret == 0 {
+			procGlobalFree.Call(hMem)
+			continue
+		}
+		restored = true
+	}
+	return restored
+}
+
 // PasteText sets text to the clipboard, emulates Ctrl+V, and optionally restores the original clipboard content.
 func (cm *ClipboardManager) PasteText(text string, restore bool, restoreDelayMs, pasteDelayMs int) bool {
 	pDelay := cm.DefaultPasteDelayMs
@@ -164,10 +274,15 @@ func (cm *ClipboardManager) PasteText(text string, restore bool, restoreDelayMs,
 	var (
 		previousText string
 		hasPrevious  bool
+		hadAnyFormat bool
+		snapshot     []clipboardFormatEntry
 	)
 
 	if restore {
-		previousText, hasPrevious = cm.GetText()
+		snapshot, hadAnyFormat = cm.snapshotClipboard()
+		if len(snapshot) == 0 {
+			previousText, hasPrevious = cm.GetText()
+		}
 	}
 
 	if !cm.SetText(text) {
@@ -185,9 +300,19 @@ func (cm *ClipboardManager) PasteText(text string, restore bool, restoreDelayMs,
 			time.Sleep(time.Duration(rDelay) * time.Millisecond)
 		}
 
-		if hasPrevious {
+		// Only restore/clear if clipboard still contains what this app copied.
+		curText, hasCur := cm.GetText()
+		if !hasCur || curText != text {
+			return true
+		}
+
+		if len(snapshot) > 0 {
+			if !cm.restoreSnapshot(snapshot) && hasPrevious {
+				cm.SetText(previousText)
+			}
+		} else if hasPrevious {
 			cm.SetText(previousText)
-		} else {
+		} else if !hadAnyFormat {
 			cm.Clear()
 		}
 	}

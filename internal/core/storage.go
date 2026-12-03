@@ -576,11 +576,35 @@ func (s *Storage) LoadSettings() (Settings, error) {
 		return def, nil
 	}
 
-	var loaded Settings
+	loaded := def
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return def, nil
 	}
 
+	if loaded.Theme == "" {
+		loaded.Theme = def.Theme
+	}
+	if loaded.FontSize <= 0 {
+		loaded.FontSize = def.FontSize
+	}
+	if loaded.HotkeyToggle == "" {
+		loaded.HotkeyToggle = def.HotkeyToggle
+	}
+	if loaded.HotkeySearch == "" {
+		loaded.HotkeySearch = def.HotkeySearch
+	}
+	if loaded.HotkeyCapture == "" {
+		loaded.HotkeyCapture = def.HotkeyCapture
+	}
+	if loaded.HotkeyFolders == "" {
+		loaded.HotkeyFolders = def.HotkeyFolders
+	}
+	if loaded.BackupKeepDays <= 0 {
+		loaded.BackupKeepDays = def.BackupKeepDays
+	}
+	if len(loaded.Delimiters) == 0 {
+		loaded.Delimiters = def.Delimiters
+	}
 	if loaded.DefaultPasteDelayMs <= 0 {
 		loaded.DefaultPasteDelayMs = def.DefaultPasteDelayMs
 	}
@@ -681,7 +705,46 @@ func (s *Storage) CreateDailyBackup(force bool) (string, error) {
 	_ = os.RemoveAll(destTemplates)
 	_ = copyDir(s.TemplatesDir, destTemplates)
 
+	// Prune backups older than BackupKeepDays (default 7 days)
+	s.pruneOldBackupsLocked(today)
+
 	return backupDir, nil
+}
+
+func (s *Storage) pruneOldBackupsLocked(todayStr string) {
+	keepDays := DefaultSettings().BackupKeepDays
+	if data, err := os.ReadFile(s.SettingsFile); err == nil {
+		var st Settings
+		if json.Unmarshal(data, &st) == nil && st.BackupKeepDays > 0 {
+			keepDays = st.BackupKeepDays
+		}
+	}
+	if keepDays <= 0 {
+		keepDays = 7
+	}
+
+	todayTime, err := time.Parse("2006-01-02", todayStr)
+	if err != nil {
+		todayTime = time.Now()
+	}
+	cutoff := todayTime.AddDate(0, 0, -(keepDays - 1))
+
+	entries, err := os.ReadDir(s.BackupsDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dirDate, err := time.Parse("2006-01-02", entry.Name())
+		if err != nil {
+			continue // ignore non-date folders
+		}
+		if dirDate.Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(s.BackupsDir, entry.Name()))
+		}
+	}
 }
 
 func copyFile(src, dst string) error {
