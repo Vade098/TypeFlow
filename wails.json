@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "typeflow",
+  "outputfilename": "TypeFlow",
+  "author": {
+    "name": "TypeFlow Team",
+    "email": "support@typeflow.local"
+  },
+  "info": {
+    "companyName": "TypeFlow",
+    "productName": "TypeFlow",
+    "productVersion": "2.0.0",
+    "copyright": "Copyright 2026 TypeFlow"
+  }
+}

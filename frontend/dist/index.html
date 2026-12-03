@@ -1,0 +1,1433 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TypeFlow</title>
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="stylesheet" href="styles.css">
+  <script src="wails_bridge.js"></script>
+  <script src="icons.js"></script>
+</head>
+<body style="background-color: var(--bg-app); margin: 0; padding: 0; overflow: hidden;">
+  <!-- Unified Custom Titlebar (Frameless) -->
+  <header id="app-titlebar" class="custom-titlebar">
+    <div class="titlebar-left">
+      <svg class="titlebar-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="TypeFlow">
+        <rect x="1.25" y="1.25" width="21.5" height="21.5" rx="5.5" fill="#101014" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+        <path d="M6.5 8.5H13.5M10 8.5V16" stroke="#EDEDF0" stroke-width="1.75" stroke-linecap="round"/>
+        <path d="M14.5 11.25L17.5 13.75L14.5 16.25" stroke="#60A5FA" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span id="titlebar-title-text" class="titlebar-title">TypeFlow</span>
+      <span id="titlebar-trigger-badge" class="trigger-badge" style="display: none;"></span>
+    </div>
+    <div class="titlebar-center"></div>
+    <div class="titlebar-right">
+      <button id="titlebar-btn-min" class="titlebar-ctrl-btn" title="Свернуть в трей">
+        <svg width="10" height="1" viewBox="0 0 10 1"><path d="M0 0h10v1H0z" fill="currentColor"/></svg>
+      </button>
+      <button id="titlebar-btn-max" class="titlebar-ctrl-btn" title="Развернуть / Восстановить">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0v10h10V0H0zm1 1h8v8H1V1z" fill="currentColor"/></svg>
+      </button>
+      <button id="titlebar-btn-close" class="titlebar-ctrl-btn titlebar-close-btn" title="Закрыть в трей">
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8m0-8L1 9" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: Main Workspace -->
+  <div id="view-main" class="typeflow-view active">
+<div class="app-layout">
+    <!-- Top Bar Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left" style="display: flex; align-items: center; gap: 10px;">
+        <button id="btn-toggle-sidebar" class="btn btn-ghost btn-sm" title="Показать / скрыть дерево папок (Ctrl+B)">
+          <span class="btn-icon-slot" data-icon="panelLeft"></span>
+          <span>Папки</span>
+        </button>
+        <div id="status-pill" class="status-pill active" title="Нажмите для переключения паузы">
+          <span class="status-dot"></span>
+          <span id="status-text">Перехват активен</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-open-palette" class="btn btn-secondary btn-sm" title="Быстрый поиск">
+          <span class="btn-icon-slot" data-icon="command"></span>
+          <span>Поиск</span>
+          <kbd>Alt+Space</kbd>
+        </button>
+        <button id="btn-open-folders" class="btn btn-secondary btn-sm" title="Управление папками">
+          <span class="btn-icon-slot" data-icon="layers"></span>
+          <span>Папки</span>
+          <kbd>Ctrl+Alt+F</kbd>
+        </button>
+        <button id="btn-open-stats" class="btn btn-secondary btn-sm" title="Статистика использования">
+          <span class="btn-icon-slot" data-icon="barChart"></span>
+          <span>Статистика</span>
+        </button>
+        <button id="btn-open-settings" class="btn btn-secondary btn-sm" title="Настройки приложения">
+          <span class="btn-icon-slot" data-icon="settings"></span>
+          <span>Настройки</span>
+        </button>
+        <button id="btn-toggle-theme" class="btn btn-ghost btn-icon" title="Переключить тему">
+          <span id="theme-icon" class="btn-icon-slot" data-icon="sun"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="main-workspace">
+      <!-- Sidebar / Tree (collapsed by default) -->
+      <aside id="app-sidebar" class="sidebar collapsed">
+        <div class="sidebar-header">
+          <div class="sidebar-search-row">
+            <div class="search-box">
+              <span class="search-icon" data-icon="search"></span>
+              <input type="text" id="tree-search-input" class="search-input" placeholder="Поиск (RU / EN раскладка)..." autocomplete="off">
+            </div>
+            <div class="sidebar-tree-controls">
+              <button id="btn-expand-all-folders" class="btn btn-ghost btn-icon btn-xs" title="Развернуть все папки">
+                <span class="btn-icon-slot" data-icon="chevronsDown"></span>
+              </button>
+              <button id="btn-collapse-all-folders" class="btn btn-ghost btn-icon btn-xs" title="Свернуть все папки">
+                <span class="btn-icon-slot" data-icon="chevronsUp"></span>
+              </button>
+            </div>
+          </div>
+          <div class="sidebar-actions">
+            <button id="btn-new-folder" class="btn btn-secondary btn-sm" style="flex: 1;">
+              <span class="btn-icon-slot" data-icon="plus"></span>
+              <span>Папка</span>
+            </button>
+            <button id="btn-new-template" class="btn btn-secondary btn-sm" style="flex: 1;">
+              <span class="btn-icon-slot" data-icon="plus"></span>
+              <span>Шаблон</span>
+            </button>
+            <button id="btn-export-backup" class="btn btn-ghost btn-sm" title="Экспорт и Резервное копирование">
+              <span class="btn-icon-slot" data-icon="download"></span>
+            </button>
+          </div>
+        </div>
+
+        <div id="tree-container" class="sidebar-tree">
+          <!-- Dynamically populated folders and templates -->
+        </div>
+      </aside>
+
+      <!-- Center Content Pane -->
+      <main class="content-pane">
+        <!-- Empty State -->
+        <div id="content-empty" class="content-empty">
+          <div data-icon="fileText" style="opacity: 0.3; transform: scale(2.2); margin-bottom: 12px;"></div>
+          <div style="font-weight: 500; font-size: 14px;">Выберите шаблон из списка слева</div>
+          <div style="font-size: 12px; color: var(--text-muted);">Или используйте поиск / горячие клавиши</div>
+        </div>
+
+        <!-- Selected Template View (Visual Editor) -->
+        <div id="content-selected" class="content-pane" style="display: none;">
+          <div class="content-header">
+            <div class="template-meta-info">
+              <div class="template-breadcrumbs">
+                <select id="tpl-folder-select" class="template-folder-select" title="Папка шаблона"></select>
+                <span>/</span>
+                <span id="tpl-breadcrumb-id" style="font-family: var(--font-mono); font-size: 10px;">id</span>
+              </div>
+              <div class="template-header-title">
+                <input type="text" id="tpl-title-input" class="template-title-input" placeholder="Название протокола" autocomplete="off" title="Нажмите для редактирования названия">
+                <div class="template-trigger-wrapper" style="display: flex; align-items: center; gap: 6px;">
+                  <span style="font-size: 11px; color: var(--text-muted);">Триггер:</span>
+                  <input type="text" id="tpl-trigger-input" class="template-trigger-input" placeholder="напр. ;бца" autocomplete="off" title="Триггер быстрого вызова">
+                  <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Клавиша:</span>
+                  <select id="tpl-trigger-key-select" class="template-folder-select" style="padding: 2px 6px; font-size: 11px; height: 26px;" title="Клавиша срабатывания триггера">
+                    <option value="default">По умолчанию</option>
+                    <option value="instant">Мгновенно (без разделителя)</option>
+                    <option value="space">Пробел (Space)</option>
+                    <option value="tab">Табуляция (Tab)</option>
+                    <option value="enter">Ввод (Enter)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span id="autosave-status" style="font-size: 11px; color: var(--text-muted); margin-right: 4px; min-width: 75px; text-align: right; transition: opacity 0.2s ease;"></span>
+              <button id="btn-save-template" class="btn btn-primary" title="Сохранить шаблон (Ctrl+S)">
+                <span class="btn-icon-slot" data-icon="save"></span>
+                <span>Сохранить</span>
+                <kbd style="background: rgba(255,255,255,0.2); font-size: 10px; padding: 1px 4px; border-radius: 2px;">Ctrl+S</kbd>
+              </button>
+              <button id="btn-run-template" class="btn btn-secondary" title="Заполнить и протестировать форму">
+                <span class="btn-icon-slot" data-icon="play"></span>
+                <span>Запустить форму</span>
+              </button>
+              <button id="btn-copy-template" class="btn btn-secondary" title="Копировать готовый текст">
+                <span class="btn-icon-slot" data-icon="copy"></span>
+                <span>Копировать</span>
+              </button>
+              <button id="btn-delete-template" class="btn btn-ghost btn-icon" title="Удалить данный шаблон">
+                <span class="btn-icon-slot" data-icon="trash" style="color: var(--status-danger-text);"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Top 1-Click Insertion Toolbar -->
+          <div class="editor-insertion-bar">
+            <span class="insertion-bar-label">Вставка в 1 клик:</span>
+            <button id="btn-add-input" class="btn-insert-pill" data-type="input" title="Вставить текстовое или числовое поле">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="type"></span>
+              <span>+ Текст/Число</span>
+            </button>
+            <button id="btn-add-radio" class="btn-insert-pill" data-type="radio" title="Вставить блок выбора одного варианта">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="checkCircle"></span>
+              <span>+ Выбор одного</span>
+            </button>
+            <button id="btn-add-matrix" class="btn-insert-pill" data-type="matrix" title="Вставить оценочную матрицу">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="grid"></span>
+              <span>+ Матрица</span>
+            </button>
+            <button id="btn-add-date" class="btn-insert-pill" data-type="date" title="Вставить дату (dd.mm.yyyy подставляется автоматически)">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="calendar"></span>
+              <span>+ Дата</span>
+            </button>
+            <button id="btn-add-time" class="btn-insert-pill" data-type="time" title="Вставить время (пользователь вводит 13 31 или 1331 -> 13:31)">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="clock"></span>
+              <span>+ Время</span>
+            </button>
+            <button id="btn-add-calc" class="btn-insert-pill" data-type="calc" title="Конструктор медицинских калькуляторов и формул">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="calculator"></span>
+              <span>+ Калькулятор</span>
+            </button>
+            <button id="btn-add-scale" class="btn-insert-pill" data-type="scale" title="Клинические шкалы (LI-RADS, Hinchey, PI-RADS, TI-RADS, Bosniak, ASPECTS и др.)">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="barChart"></span>
+              <span>+ Шкалы</span>
+            </button>
+          </div>
+
+          <!-- Text Formatting & Symbols Toolbar -->
+          <div class="editor-text-toolbar" id="editor-text-toolbar">
+            <div class="toolbar-group" title="Изменить регистр выделенного текста">
+              <button type="button" class="btn-toolbar-fmt" data-case="upper" title="ВСЕ ПРОПИСНЫЕ">АА</button>
+              <button type="button" class="btn-toolbar-fmt" data-case="lower" title="все строчные">аа</button>
+              <button type="button" class="btn-toolbar-fmt" data-case="sentence" title="Как в предложениях">Аа</button>
+              <button type="button" class="btn-toolbar-fmt" data-case="title" title="Каждое Слово С Заглавной">Аа Аа</button>
+            </div>
+            <div class="toolbar-divider"></div>
+            <div class="toolbar-group toolbar-symbols-group" title="Вставить специальный символ">
+              <button type="button" class="btn-toolbar-sym" data-symbol="°" title="Градус (°)">°</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="±" title="Плюс-минус (±)">±</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="≤" title="Меньше или равно (≤)">≤</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="≥" title="Больше или равно (≥)">≥</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="—" title="Длинное тире (—)">—</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="«»" title="Кавычки-ёлочки («» — оборачивает выделение)">«»</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="•" title="Маркер (•)">•</button>
+              <button type="button" class="btn-toolbar-sym" data-symbol="µ" title="Микро (µ)">µ</button>
+              <div class="toolbar-dropdown-wrap">
+                <button type="button" id="btn-symbols-dropdown" class="btn-toolbar-fmt" title="Все медицинские и типографские символы">
+                  <span>Символы</span>
+                  <span class="btn-icon-slot" data-icon="chevronDown"></span>
+                </button>
+                <div id="symbols-popover" class="symbols-popover" style="display: none;">
+                  <button type="button" class="btn-toolbar-sym" data-symbol="°" title="Градус">°</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="±" title="Плюс-минус">±</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="≤" title="Меньше или равно">≤</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="≥" title="Больше или равно">≥</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="≠" title="Не равно">≠</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="≈" title="Приблизительно">≈</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="×" title="Умножение">×</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="÷" title="Деление">÷</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="→" title="Стрелка вправо">→</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="←" title="Стрелка влево">←</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="↑" title="Стрелка вверх">↑</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="↓" title="Стрелка вниз">↓</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="•" title="Маркер списка">•</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="—" title="Длинное тире">—</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="«»" title="Кавычки-ёлочки (оборачивает выделение)">«»</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="²" title="В квадрате">²</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="³" title="В кубе">³</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="µ" title="Микро (мк)">µ</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="α" title="Альфа">α</button>
+                  <button type="button" class="btn-toolbar-sym" data-symbol="β" title="Бета">β</button>
+                </div>
+              </div>
+            </div>
+            <div class="toolbar-divider"></div>
+            <button type="button" id="btn-clean-whitespace" class="btn-toolbar-fmt" title="Удалить лишние пробелы, пробелы перед знаками препинания и нормализовать переносы строк (в выделении или во всём тексте)">
+              <span class="btn-icon-slot" data-icon="sparkles"></span>
+              <span>Очистить пробелы</span>
+            </button>
+            <div class="toolbar-divider"></div>
+            <button type="button" id="btn-paste-tag" class="btn-toolbar-fmt" disabled title="Вставить скопированный тег в позицию курсора (или Ctrl+V)">
+              <span class="btn-icon-slot" data-icon="copy"></span>
+              <span>Вставить тег</span>
+            </button>
+          </div>
+
+          <!-- Editor Split Workspace -->
+          <div class="editor-workspace-split">
+            <!-- Left / Center Column: Protocol Canvas and Live Preview -->
+            <div class="editor-canvas-column">
+              <div class="editor-canvas-header">
+                <span style="font-weight: 500;">Текст протокола (пилюли внутри текста кликабельны):</span>
+                <span id="editor-char-count" style="font-family: var(--font-mono); font-size: 11px;">0 симв.</span>
+              </div>
+
+              <div class="editor-canvas-wrapper">
+                <div id="editor-canvas" class="editor-canvas" contenteditable="true" data-placeholder="Введите текст протокола здесь или вставьте поля кнопками сверху..."></div>
+              </div>
+
+              <!-- Horizontal Resizer between Canvas and Live Preview -->
+              <div id="preview-resizer" class="preview-resizer" title="Перетащите для изменения высоты предпросмотра">
+                <div class="resizer-handle"></div>
+              </div>
+
+              <!-- Live Preview Card -->
+              <div id="preview-card" class="preview-card">
+                <div class="preview-card-header">
+                  <span>Предварительный просмотр готового протокола</span>
+                  <div class="preview-card-actions">
+                    <span id="preview-chars-count" style="font-family: var(--font-mono); font-weight: normal; font-size: 11px;">0 симв.</span>
+                    <button id="btn-toggle-preview" class="btn-preview-toggle" title="Свернуть / Развернуть предпросмотр">
+                      <span id="preview-toggle-icon" class="btn-icon-slot" data-icon="chevronDown"></span>
+                      <span id="preview-toggle-text">Свернуть</span>
+                    </button>
+                  </div>
+                </div>
+                <div id="main-preview-text" class="preview-content"></div>
+              </div>
+            </div>
+
+            <!-- Right Column: Tag Inspector Panel (collapsed by default) -->
+            <aside id="editor-inspector-column" class="editor-inspector-column collapsed">
+              <div id="inspector-toggle-header" class="inspector-toggle-header" title="Настройка выбранного тега (Ctrl+I)">
+                <span class="btn-icon-slot inspector-toggle-icon" data-icon="sliders"></span>
+                <span class="inspector-toggle-title">Настройка тега</span>
+                <span id="inspector-toggle-chevron" class="btn-icon-slot inspector-toggle-chevron" data-icon="chevronLeft"></span>
+              </div>
+              <div class="inspector-scroll-body">
+              <!-- Empty state when no tag is selected -->
+              <div id="inspector-empty" class="inspector-empty">
+                <div class="btn-icon-slot" data-icon="sliders" style="opacity: 0.3; transform: scale(1.8); margin-bottom: 8px;"></div>
+                <div style="font-weight: 500; font-size: 13px;">Настройка выбранного тега</div>
+                <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">Кликните на тег-пилюлю в тексте слева для настройки её названия, таблицы вариантов, формулы калькулятора или условий показа.</div>
+              </div>
+
+              <!-- Active Inspector form -->
+              <div id="inspector-active" class="inspector-active" style="display: none;">
+                <div class="inspector-header">
+                  <div id="inspector-type-badge" class="inspector-type-badge">
+                    <span id="inspector-type-icon" class="btn-icon-slot"></span>
+                    <span id="inspector-type-text">Поле</span>
+                  </div>
+                  <div class="inspector-header-actions">
+                    <button id="btn-inspector-copy-tag" class="btn btn-secondary btn-sm" title="Копировать тег со всеми настройками">
+                      <span class="btn-icon-slot" data-icon="copy"></span>
+                    </button>
+                    <button id="btn-inspector-duplicate-tag" class="btn btn-secondary btn-sm" title="Дублировать тег сразу после текущего">
+                      <span class="btn-icon-slot" data-icon="layers"></span>
+                    </button>
+                    <button id="btn-inspector-delete-tag" class="btn btn-danger btn-sm" title="Удалить данный тег из протокола">
+                      <span class="btn-icon-slot" data-icon="trash"></span>
+                      <span>Удалить</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- General properties -->
+                <div class="form-group">
+                  <label class="form-label">Название (метка на форме) <span class="required-star">*</span></label>
+                  <input type="text" id="prop-label" class="form-input" placeholder="Например: Время исследования" autocomplete="off">
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label">Идентификатор (ID переменной)</label>
+                  <input type="text" id="prop-id" class="form-input" style="font-family: var(--font-mono); font-size: 11px;" autocomplete="off">
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <div class="form-group">
+                    <label class="form-label">По умолчанию</label>
+                    <input type="text" id="prop-default" class="form-input" placeholder="Значение" autocomplete="off">
+                  </div>
+                  <div class="form-group" style="display: flex; flex-direction: column; justify-content: flex-end;">
+                    <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding-bottom: 6px;">
+                      <input type="checkbox" id="prop-required" class="custom-checkbox">
+                      <span style="font-size: 12px; font-weight: 500;">Обязательное</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <div class="form-group">
+                    <label class="form-label">Префикс в тексте</label>
+                    <input type="text" id="prop-prefix" class="form-input" placeholder="напр. ' в '" autocomplete="off">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">Суффикс в тексте</label>
+                    <input type="text" id="prop-suffix" class="form-input" placeholder="напр. ' мм'" autocomplete="off">
+                  </div>
+                </div>
+
+                <!-- Conditional Visibility: Показывать только если... -->
+                <div class="inspector-section">
+                  <div class="inspector-section-title">
+                    <span class="btn-icon-slot" data-icon="link"></span>
+                    <span>Показывать только если...</span>
+                  </div>
+                  <div class="form-group" style="margin-bottom: 6px;">
+                    <label class="form-label" style="font-size: 11px;">Родительское поле:</label>
+                    <select id="prop-show-if-parent" class="form-input" style="height: 28px; font-size: 11.5px;"></select>
+                  </div>
+                  <div id="prop-show-if-val-group" class="form-group" style="display: none; margin-bottom: 0;">
+                    <label class="form-label" style="font-size: 11px;">Ответ для отображения:</label>
+                    <div id="prop-show-if-val-container"></div>
+                  </div>
+                </div>
+
+                <!-- 1. Input Specific -->
+                <div id="inspector-input-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Параметры ввода</div>
+                  <div class="form-group">
+                    <label class="form-label" style="font-size: 11px;">Тип данных:</label>
+                    <select id="prop-input-type" class="form-input" style="height: 28px; font-size: 11.5px;">
+                      <option value="text">Текст</option>
+                      <option value="number">Число</option>
+                    </select>
+                  </div>
+                  <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                    <input type="checkbox" id="prop-input-autotime" class="custom-checkbox">
+                    <span style="font-size: 11.5px;">Авто-время (1331 -> 13:31)</span>
+                  </label>
+                  <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 6px; cursor: pointer; margin-top: 6px;">
+                    <input type="checkbox" id="prop-input-hide-emit" class="custom-checkbox">
+                    <span style="font-size: 11.5px;">Скрыть в протоколе (только для формул)</span>
+                  </label>
+                </div>
+
+                <!-- 2. Radio Specific -->
+                <div id="inspector-radio-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Таблица вариантов («кнопка -> текст»)</div>
+                  <div style="max-height: 220px; overflow-y: auto; margin-bottom: 8px;">
+                    <table class="options-table">
+                      <thead>
+                        <tr>
+                          <th>Кнопка</th>
+                          <th>В протокол</th>
+                          <th style="width: 22px;"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="prop-radio-options-tbody"></tbody>
+                    </table>
+                  </div>
+                  <button id="btn-add-radio-opt" class="btn btn-secondary btn-sm" style="width: 100%;">
+                    <span class="btn-icon-slot" data-icon="plus"></span>
+                    <span>Добавить вариант</span>
+                  </button>
+                </div>
+
+                <!-- 3. Calculator Specific -->
+                <div id="inspector-calc-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Пресет / Формула калькулятора</div>
+                  <div class="form-group">
+                    <label class="form-label" style="font-size: 11px;">Готовый медицинский пресет:</label>
+                    <select id="prop-calc-preset" class="form-input" style="height: 28px; font-size: 11.5px;">
+                      <option value="">(Пользовательская формула)</option>
+                      <option value="nascet">NASCET: % стеноза каротидной артерии</option>
+                      <option value="ellipsoid_cm">Объём эллипсоида (см³)</option>
+                      <option value="ellipsoid_mm">Объём эллипсоида (мм³)</option>
+                      <option value="bmi">Индекс массы тела (ИМТ)</option>
+                      <option value="adrenal_apw">КТ: Абсолютное вымывание КУ (APW %)</option>
+                      <option value="adrenal_rpw">КТ: Относительное вымывание КУ (RPW %)</option>
+                      <option value="recist">RECIST 1.1: Сумма диаметров</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" style="font-size: 11px;">Математическая формула:</label>
+                    <input type="text" id="prop-calc-formula" class="form-input" style="font-family: var(--font-mono); font-size: 11.5px;" placeholder="напр. (1 - d_stenosis / d_normal) * 100" autocomplete="off">
+                  </div>
+                  <div id="prop-calc-helper-box" style="font-size: 11px; color: var(--text-muted); background: var(--bg-surface-1); padding: 8px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); line-height: 1.4;"></div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px;">
+                    <div class="form-group">
+                      <label class="form-label" style="font-size: 11px;">Точность</label>
+                      <input type="number" id="prop-calc-precision" class="form-input" min="0" max="4" value="1">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" style="font-size: 11px;">Единица</label>
+                      <input type="text" id="prop-calc-unit" class="form-input" placeholder="%, см³, мм" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="form-group" style="margin-top: 6px;">
+                    <label class="form-label" style="font-size: 11px;">Формат вывода в протокол (необяз.):</label>
+                    <input type="text" id="prop-calc-format" class="form-input" style="font-family: var(--font-mono); font-size: 11px;" placeholder="напр. {a}×{b}×{c} см ({result})" autocomplete="off">
+                  </div>
+                  <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 6px; cursor: pointer; margin-top: 4px;">
+                    <input type="checkbox" id="prop-calc-hide-inputs" class="custom-checkbox">
+                    <span style="font-size: 11.5px;">Скрыть числа в готовом протоколе</span>
+                  </label>
+                  <button id="btn-inspector-open-calc-builder" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 8px;">
+                    <span class="btn-icon-slot" data-icon="calculator"></span>
+                    <span>Конструктор формул и тест расчёта</span>
+                  </button>
+                </div>
+
+                <!-- 4. Date Specific -->
+                <div id="inspector-date-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Формат даты и времени</div>
+                  <div class="form-group">
+                    <label class="form-label" style="font-size: 11px;">Шаблон вывода:</label>
+                    <select id="prop-date-format-select" class="form-input" style="height: 28px; font-size: 11.5px;">
+                      <option value="%d.%m.%Y">ДД.ММ.ГГГГ (напр. 17.11.2026)</option>
+                      <option value="%d.%m.%Y %H:%M">ДД.ММ.ГГГГ ЧЧ:ММ (напр. 17.11.2026 14:30)</option>
+                      <option value="%H:%M">ЧЧ:ММ (напр. 14:30)</option>
+                      <option value="%Y-%m-%d">ГГГГ-ММ-ДД (напр. 2026-11-17)</option>
+                      <option value="custom">Пользовательский формат...</option>
+                    </select>
+                    <input type="text" id="prop-date-format" class="form-input" style="margin-top: 6px; font-family: var(--font-mono); font-size: 11px;" value="%d.%m.%Y" autocomplete="off">
+                  </div>
+                </div>
+
+                <!-- 5. Matrix Specific -->
+                <div id="inspector-matrix-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Таблица матрицы</div>
+                  <div style="background: var(--bg-surface-2); border: 1px solid var(--border-medium); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 10px; margin-top: 8px;">
+                    <div id="matrix-info-mode" style="font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">Чекбоксы</div>
+                    <div id="matrix-info-dims" style="font-size: 11px; color: var(--text-muted);">2 строки × 3 столбца</div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-block" id="btn-open-matrix-builder" style="display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 12px;">
+                    <span data-icon="grid"></span>
+                    <span>Настроить таблицу матрицы</span>
+                  </button>
+                  <p class="form-hint" style="font-size: 11px; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">
+                    Откройте 2D-редактор для настройки строк, столбцов, значений по умолчанию и текста в протокол.
+                  </p>
+              </div>
+              </div><!-- /.inspector-scroll-body -->
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal-overlay">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="settings"></span>
+          <span>Настройки TypeFlow</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-settings">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Режим срабатывания триггеров</label>
+          <div class="radio-options-list">
+            <label class="radio-option-item selected" id="opt-instant-label">
+              <input type="radio" name="expansion_mode" value="instant" id="opt-instant" class="custom-radio" checked>
+              <div class="radio-option-text">
+                <div style="font-weight: 500;">Мгновенный (Instant Mode)</div>
+                <div style="font-size: 11px; color: var(--text-muted);">Разворачивание срабатывает сразу при вводе последнего символа триггера</div>
+              </div>
+            </label>
+            <label class="radio-option-item" id="opt-delimiters-label">
+              <input type="radio" name="expansion_mode" value="delimiters" id="opt-delimiters" class="custom-radio">
+              <div class="radio-option-text">
+                <div style="font-weight: 500;">По разделителю (Delimiter Mode)</div>
+                <div style="font-size: 11px; color: var(--text-muted);">Разворачивание срабатывает после нажатия Пробела, Tab или Enter</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label">Задержка вставки (мс)</label>
+            <input type="number" id="setting-paste-delay" class="form-input" value="15" min="0" max="500">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Задержка восстановления (мс)</label>
+            <input type="number" id="setting-restore-delay" class="form-input" value="120" min="0" max="1000">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Горячие клавиши системы</label>
+          <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+              <span>Командная палитра и быстрый поиск</span>
+              <kbd>Alt+Space</kbd>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+              <span>Захват выделенного текста во «Входящие»</span>
+              <kbd>Ctrl+Alt+S</kbd>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-surface-2); border-radius: var(--radius-sm);">
+              <span>Быстрое переключение активности папок</span>
+              <kbd>Ctrl+Alt+F</kbd>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-settings">Отмена</button>
+        <button id="btn-save-settings" class="btn btn-primary">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Statistics Modal -->
+  <div id="modal-stats" class="modal-overlay">
+    <div class="modal-card" style="width: 620px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="barChart"></span>
+          <span>Статистика использования TypeFlow</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-stats">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">Всего вставок</span>
+            <span id="stat-total-inserts" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Сэкономлено символов</span>
+            <span id="stat-saved-chars" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Сэкономлено времени</span>
+            <span id="stat-saved-time" class="stat-val">0 мин</span>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 8px;">
+          <div class="form-label">Наиболее частые шаблоны:</div>
+          <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 32px;">#</th>
+                  <th>Шаблон</th>
+                  <th style="width: 80px;">Триггер</th>
+                  <th style="width: 80px; text-align: right;">Вставок</th>
+                </tr>
+              </thead>
+              <tbody id="stats-templates-tbody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button id="btn-reset-stats" class="btn btn-danger btn-sm">
+          <span data-icon="rotateCcw"></span>
+          <span>Сбросить статистику</span>
+        </button>
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-stats">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Folder Modal -->
+  <div id="modal-new-folder" class="modal-overlay">
+    <div class="modal-card" style="width: 400px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="folder"></span>
+          <span>Новая папка</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-new-folder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Название папки</label>
+          <input type="text" id="new-folder-name" class="form-input" placeholder="Например, Хирургические протоколы" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-new-folder">Отмена</button>
+        <button id="btn-submit-new-folder" class="btn btn-primary">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Template Modal -->
+  <div id="modal-new-template" class="modal-overlay">
+    <div class="modal-card" style="width: 480px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="fileText"></span>
+          <span>Новый шаблон</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-new-template">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Название шаблона</label>
+          <input type="text" id="new-tpl-title" class="form-input" placeholder="Оставьте пустым для автоимени (дата и время)" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Папка назначения</label>
+          <select id="new-tpl-folder" class="form-input" style="height: 32px;"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Триггер быстрого вызова</label>
+          <input type="text" id="new-tpl-trigger" class="form-input" placeholder="Например, ;кард или кард" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Текст шаблона</label>
+          <textarea id="new-tpl-text" class="form-input" style="height: 80px; padding: 8px;" placeholder="Введите базовый текст..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-new-template">Отмена</button>
+        <button id="btn-submit-new-template" class="btn btn-primary">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export/Import Backup Modal -->
+  <div id="modal-backup" class="modal-overlay">
+    <div class="modal-card" style="width: 540px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="download"></span>
+          <span>Экспорт / Импорт конфигурации</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-backup">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Данные конфигурации JSON (папки и шаблоны)</label>
+          <textarea id="backup-json-textarea" class="form-input" style="height: 180px; font-family: var(--font-mono); font-size: 11px; white-space: pre;" placeholder="Нажмите «Экспорт» или вставьте JSON для импорта..."></textarea>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="btn-do-export" class="btn btn-secondary" style="flex: 1;">
+            <span data-icon="download"></span>
+            <span>Экспорт в JSON</span>
+          </button>
+          <button id="btn-do-import" class="btn btn-secondary" style="flex: 1;">
+            <span data-icon="upload"></span>
+            <span>Импорт из JSON</span>
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-backup">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PhraseExpress Import Modal -->
+  <div id="modal-phrase-import" class="modal-overlay">
+    <div class="modal-card" style="width: 580px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="fileText"></span>
+          <span>Импорт из PhraseExpress</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-phrase-import">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; gap: 12px; margin-bottom: 12px;">
+          <div class="form-group" style="flex: 2;">
+            <label class="form-label" for="phrase-import-title">Название шаблона <span class="required-star">*</span></label>
+            <input type="text" id="phrase-import-title" class="form-input" placeholder="Например: КТ-ангиография БЦА">
+          </div>
+          <div class="form-group" style="flex: 1;">
+            <label class="form-label" for="phrase-import-trigger">Триггер</label>
+            <input type="text" id="phrase-import-trigger" class="form-input" placeholder="бца">
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label" for="phrase-import-folder">Папка назначения</label>
+          <select id="phrase-import-folder" class="form-input"></select>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label class="form-label" style="margin-bottom: 0;">Синтаксис PhraseExpress</label>
+            <div>
+              <input type="file" id="phrase-file-input" accept=".txt" style="display: none;">
+              <button id="btn-phrase-choose-file" type="button" class="btn btn-secondary btn-sm">
+                <span data-icon="folder"></span>
+                <span>Выбрать .txt файл</span>
+              </button>
+            </div>
+          </div>
+          <textarea id="phrase-import-text" class="form-input" style="height: 180px; font-family: var(--font-mono); font-size: 11px; white-space: pre;" placeholder="Вставьте синтаксис PhraseExpress сюда или выберите файл..."></textarea>
+          <div id="phrase-file-status" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-phrase-import">Отмена</button>
+        <button id="btn-submit-phrase-import" class="btn btn-primary">
+          <span data-icon="check"></span>
+          <span>Импортировать</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calculator Builder Modal -->
+  <div id="modal-calc-builder" class="modal-overlay">
+    <div class="modal-card modal-large" style="width: 740px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="calculator"></span>
+          <span>Конструктор калькуляторов и медицинских формул</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-calc-builder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Готовый медицинский пресет</label>
+          <select id="calc-builder-preset" class="form-input">
+            <option value="custom">(Пользовательская формула)</option>
+            <option value="nascet">NASCET: % стеноза сонной артерии (d_stenosis, d_normal)</option>
+            <option value="ellipsoid_cm">Объём эллипсоида в см³ (a, b, c в см)</option>
+            <option value="ellipsoid_mm">Объём эллипсоида в см³ (a, b, c в мм)</option>
+            <option value="bmi">Индекс массы тела ИМТ (weight кг, height см)</option>
+            <option value="adrenal_apw">КТ надпочечников: Абсолютное вымывание APW % (enhanced, delayed, unenhanced)</option>
+            <option value="adrenal_rpw">КТ надпочечников: Относительное вымывание RPW % (enhanced, delayed)</option>
+            <option value="recist">RECIST 1.1: Оценка суммы диаметров очагов (lesions)</option>
+          </select>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label">Название показателя в протоколе <span class="required-star">*</span></label>
+            <input type="text" id="calc-builder-label" class="form-input" placeholder="Например: Степень стеноза по NASCET">
+          </div>
+          <div class="form-group">
+            <label class="form-label">ID переменной</label>
+            <input type="text" id="calc-builder-id" class="form-input" style="font-family: var(--font-mono); font-size: 11px;">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Математическая формула</label>
+          <input type="text" id="calc-builder-formula" class="form-input" style="font-family: var(--font-mono); font-size: 12px;" placeholder="напр. ((d_normal - d_stenosis) / d_normal) * 100">
+          <div id="calc-builder-helper-text" style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;"></div>
+          <div id="calc-builder-tag-vars" style="margin-top: 8px;"></div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8px;">
+          <div class="form-group">
+            <label class="form-label">Точность (знаков)</label>
+            <input type="number" id="calc-builder-precision" class="form-input" min="0" max="4" value="1">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Единица изм.</label>
+            <input type="text" id="calc-builder-unit" class="form-input" placeholder="%, см³, мм">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Префикс</label>
+            <input type="text" id="calc-builder-prefix" class="form-input" placeholder="напр. ': '">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Суффикс</label>
+            <input type="text" id="calc-builder-suffix" class="form-input" placeholder="напр. '.'">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Формат вывода в протоколе (необязательно)</label>
+          <input type="text" id="calc-builder-format" class="form-input" style="font-family: var(--font-mono); font-size: 11.5px;" placeholder="напр. размерами {a}×{b}×{c} см (объём {result})" autocomplete="off">
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;">Доступны переменные в фигурных скобках (напр. <code>{a}</code>) и итог <code>{result}</code>. Если пусто — вставится только результат.</div>
+        </div>
+
+        <!-- Live Test Calculation Section -->
+        <div class="calc-test-card" style="background: var(--bg-surface-2); border: 1px solid var(--border-medium); border-radius: var(--radius-sm); padding: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="font-weight: 600; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+              <span data-icon="play" style="color: var(--accent-primary);"></span>
+              <span>Тестирование расчёта в реальном времени</span>
+            </span>
+            <span id="calc-test-status" style="font-size: 11px; font-weight: 500; color: var(--status-active-text);">Готов к расчёту</span>
+          </div>
+
+          <div id="calc-test-vars-container" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px;">
+            <!-- Dynamically populated variable test inputs -->
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+            <span style="font-size: 12px; color: var(--text-muted);">Итоговый расчёт:</span>
+            <span id="calc-test-result-display" style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--text-accent);">0.0</span>
+          </div>
+        </div>
+
+        <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="calc-builder-auto-insert-vars" class="custom-checkbox">
+          <span style="font-size: 12px;">Вставить в шаблон отдельные теги ввода для переменных (иначе ввод прямо в калькуляторе)</span>
+        </label>
+        <label class="custom-checkbox-wrapper" style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 6px;">
+          <input type="checkbox" id="calc-builder-hide-vars" class="custom-checkbox">
+          <span style="font-size: 12px;">Скрыть вводимые числа в готовом протоколе (вставлять только результат)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-calc-builder">Отмена</button>
+        <button id="btn-submit-calc-builder" class="btn btn-primary">
+          <span data-icon="plus"></span>
+          <span>Вставить калькулятор в шаблон</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2D Matrix Table Builder Modal -->
+  <div id="modal-matrix-builder" class="modal-overlay">
+    <div class="modal-card modal-large" style="width: 1100px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title" style="display: flex; align-items: center; gap: 8px;">
+          <span data-icon="grid"></span>
+          <span>Настройка таблицы матрицы</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-matrix-builder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" style="padding: 16px 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px;">
+        <!-- Сверху: переключатель режима и разделители -->
+        <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 14px; background: var(--bg-surface-2); padding: 12px 16px; border-radius: var(--radius-md); border: 1px solid var(--border-medium);">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" style="font-weight: 600; font-size: 11.5px; margin-bottom: 4px;">Режим выбора в строке:</label>
+            <select id="matrix-builder-mode" class="form-input" style="font-size: 12px;">
+              <option value="matrix_checkbox">Несколько вариантов в строке (чекбоксы)</option>
+              <option value="matrix_radio">Один вариант в строке (радио)</option>
+            </select>
+            <span class="form-hint" style="font-size: 11px; color: var(--text-muted); margin-top: 4px; display: block;">Чекбоксы — мультивыбор; радио — только одна клетка в строке.</span>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" style="font-weight: 600; font-size: 11.5px; margin-bottom: 4px;">Разделитель внутри строки:</label>
+            <input type="text" id="matrix-builder-enum" class="form-input" placeholder=", " style="font-size: 12px; font-family: var(--font-mono);">
+            <span class="form-hint" style="font-size: 11px; color: var(--text-muted); margin-top: 4px; display: block;">Между выбранными клетками строки (по умолчанию: «, »)</span>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" style="font-weight: 600; font-size: 11.5px; margin-bottom: 4px;">Разделитель между строками:</label>
+            <input type="text" id="matrix-builder-row-enum" class="form-input" placeholder="\n" style="font-size: 12px; font-family: var(--font-mono);">
+            <span class="form-hint" style="font-size: 11px; color: var(--text-muted); margin-top: 4px; display: block;">Между строками в тексте (по умолчанию: перенос строки \n)</span>
+          </div>
+        </div>
+
+        <!-- Кнопки управления таблицей -->
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-matrix-add-row" style="display: flex; align-items: center; gap: 6px;">
+              <span data-icon="plus"></span>
+              <span>+ Добавить строку</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-matrix-add-col" style="display: flex; align-items: center; gap: 6px;">
+              <span data-icon="plus"></span>
+              <span>+ Добавить столбец</span>
+            </button>
+          </div>
+          <div id="matrix-builder-stats" style="font-size: 12px; color: var(--text-muted);"></div>
+        </div>
+
+        <!-- Сама 2D таблица -->
+        <div class="matrix-builder-table-wrap" style="flex: 1; max-height: 48vh; overflow: auto; border: 1px solid var(--border-medium); border-radius: var(--radius-md); background: var(--bg-surface-1);">
+          <table class="matrix-builder-table" id="matrix-builder-table">
+            <thead id="matrix-builder-thead"></thead>
+            <tbody id="matrix-builder-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-matrix-builder">Отмена</button>
+        <button class="btn btn-primary" id="btn-matrix-builder-save" style="display: flex; align-items: center; gap: 6px;">
+          <span data-icon="check"></span>
+          <span>Сохранить матрицу</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clinical Scales Modal -->
+  <div id="modal-scales" class="modal-overlay">
+    <div class="modal-card modal-large" style="width: 880px; max-height: 90vh;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="barChart"></span>
+          <span>Клинические шкалы и классификации</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-scales">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" style="padding: 14px 18px;">
+        <div class="scales-split-container" style="display: grid; grid-template-columns: 240px 1fr; gap: 16px; min-height: 440px;">
+          <!-- Left: Scales List -->
+          <div class="scales-list-pane" id="scales-tab-list" style="border-right: 1px solid var(--border-subtle); padding-right: 12px; display: flex; flex-direction: column; gap: 4px;">
+            <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px; padding-left: 6px;">Выберите шкалу</div>
+            <button type="button" class="scale-tab-btn active" data-scale="lirads">
+              <span class="scale-tab-title">LI-RADS (v2018)</span>
+              <span class="scale-tab-desc">Очаги в печени при КТ/МРТ</span>
+            </button>
+            <button type="button" class="scale-tab-btn" data-scale="hinchey">
+              <span class="scale-tab-title">Hinchey (Хинчи)</span>
+              <span class="scale-tab-desc">Дивертикулит толстой кишки</span>
+            </button>
+            <button type="button" class="scale-tab-btn" data-scale="pirads">
+              <span class="scale-tab-title">PI-RADS (v2.1)</span>
+              <span class="scale-tab-desc">МРТ предстательной железы</span>
+            </button>
+            <button type="button" class="scale-tab-btn" data-scale="tirads">
+              <span class="scale-tab-title">TI-RADS (ACR)</span>
+              <span class="scale-tab-desc">УЗИ щитовидной железы</span>
+            </button>
+            <button type="button" class="scale-tab-btn" data-scale="bosniak">
+              <span class="scale-tab-title">Bosniak (v2019)</span>
+              <span class="scale-tab-desc">Кисты почек при КТ/МРТ</span>
+            </button>
+            <button type="button" class="scale-tab-btn" data-scale="aspects">
+              <span class="scale-tab-title">ASPECTS</span>
+              <span class="scale-tab-desc">КТ при инсульте в бассейне СМА</span>
+            </button>
+            <div style="height: 1px; background: var(--border-subtle); margin: 6px 0;"></div>
+            <button type="button" class="scale-tab-btn" data-scale="custom">
+              <span class="scale-tab-title">+ Своя шкала</span>
+              <span class="scale-tab-desc">Конструктор шкалы</span>
+            </button>
+          </div>
+
+          <!-- Right: Scale Details & Options -->
+          <div class="scale-details-pane" style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 480px; padding-right: 6px;">
+            <div class="scale-header-info">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <h3 id="scale-view-title" style="font-size: 15px; font-weight: 600; color: var(--text-primary);">LI-RADS</h3>
+                <span id="scale-view-badge" class="badge" style="background: var(--accent-muted); color: var(--text-accent); font-size: 10.5px; padding: 2px 6px; border-radius: 3px;">КТ / МРТ</span>
+              </div>
+              <p id="scale-view-description" style="font-size: 11.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">Стандартизированная классификация образований печени.</p>
+            </div>
+
+            <!-- Parameters -->
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px;">
+              <div class="form-group">
+                <label class="form-label" style="font-size: 11px;">Метка блока на форме</label>
+                <input type="text" id="scale-param-label" class="form-input" value="Категория LI-RADS">
+              </div>
+              <div class="form-group">
+                <label class="form-label" style="font-size: 11px;">Префикс в протоколе</label>
+                <input type="text" id="scale-param-prefix" class="form-input" value="Заключение по шкале LI-RADS: ">
+              </div>
+            </div>
+
+            <!-- Custom Scale Editor (visible only when custom selected) -->
+            <div id="scale-custom-editor" style="display: none; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <span style="font-weight: 600; font-size: 11.5px;">Ступени / Критерии шкалы:</span>
+                <button type="button" id="btn-scale-add-custom-row" class="btn btn-secondary btn-sm" style="font-size: 11px;">+ Добавить ступень</button>
+              </div>
+            </div>
+
+            <!-- Options Table -->
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" style="font-size: 11px;">Таблица вариантов шкалы (Кнопка на форме -> Текст в протокол):</label>
+              <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
+                <table class="options-table" style="width: 100%;">
+                  <thead>
+                    <tr>
+                      <th style="width: 130px;">Кнопка</th>
+                      <th>Формулировка в протокол</th>
+                      <th style="width: 28px;" id="scale-custom-action-th" style="display: none;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="scale-options-tbody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Live Sample Output -->
+            <div style="background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 11.5px;">
+              <span style="color: var(--text-muted);">Пример в протоколе: </span>
+              <span id="scale-preview-output" style="color: var(--text-accent); font-weight: 500;"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-scales">Отмена</button>
+        <button id="btn-submit-scale-insert" class="btn btn-primary">
+          <span data-icon="plus"></span>
+          <span>Вставить шкалу в протокол</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Folder Modal -->
+  <div id="modal-delete-folder" class="modal-overlay">
+    <div class="modal-card" style="width: 460px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="trash" style="color: var(--status-danger-text);"></span>
+          <span>Удаление папки</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-delete-folder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size: 13px; line-height: 1.5;">
+          Вы действительно хотите удалить папку <strong id="delete-folder-name-display" style="color: var(--text-primary);">...</strong>?
+        </div>
+        <div id="delete-folder-count-notice" style="font-size: 12px; color: var(--text-muted); background: var(--bg-surface-2); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
+          В этой папке находится шаблонов: <strong id="delete-folder-templates-count">0</strong>
+        </div>
+
+        <div class="form-group" id="delete-folder-options-group">
+          <label class="form-label">Что сделать с шаблонами этой папки?</label>
+          <div class="radio-options-list">
+            <label class="radio-option-item selected" id="opt-del-keep-label">
+              <input type="radio" name="delete_folder_action" value="keep" id="opt-del-keep" class="custom-radio" checked>
+              <div class="radio-option-text">
+                <div style="font-weight: 500;">Сохранить шаблоны</div>
+                <div style="font-size: 11px; color: var(--text-muted);">Переместить шаблоны в раздел «Без папки»</div>
+              </div>
+            </label>
+            <label class="radio-option-item" id="opt-del-all-label">
+              <input type="radio" name="delete_folder_action" value="trash" id="opt-del-all" class="custom-radio">
+              <div class="radio-option-text">
+                <div style="font-weight: 500; color: var(--status-danger-text);">Удалить всё в корзину</div>
+                <div style="font-size: 11px; color: var(--text-muted);">Переместить папку и все её шаблоны в корзину</div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-delete-folder">Отмена</button>
+        <button id="btn-submit-delete-folder" class="btn btn-danger">Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Folder Modal -->
+  <div id="modal-rename-folder" class="modal-overlay">
+    <div class="modal-card" style="width: 400px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="folder"></span>
+          <span>Переименовать папку</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-rename-folder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Новое название папки</label>
+          <input type="text" id="rename-folder-input" class="form-input" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-rename-folder">Отмена</button>
+        <button id="btn-submit-rename-folder" class="btn btn-primary">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Template Modal -->
+  <div id="modal-rename-template" class="modal-overlay">
+    <div class="modal-card" style="width: 440px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="fileText"></span>
+          <span>Переименовать шаблон</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-rename-template">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Название протокола</label>
+          <input type="text" id="rename-template-input" class="form-input" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-rename-template">Отмена</button>
+        <button id="btn-submit-rename-template" class="btn btn-primary">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Move Template Modal -->
+  <div id="modal-move-template" class="modal-overlay">
+    <div class="modal-card" style="width: 420px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="folder"></span>
+          <span>Переместить шаблон</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-move-template">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size: 12.5px; margin-bottom: 10px;">
+          Шаблон: <strong id="move-template-title-display">...</strong>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Выберите папку назначения</label>
+          <select id="move-template-folder-select" class="form-input"></select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-move-template">Отмена</button>
+        <button id="btn-submit-move-template" class="btn btn-primary">Переместить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Subfolder Modal -->
+  <div id="modal-new-subfolder" class="modal-overlay">
+    <div class="modal-card" style="width: 420px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="folder"></span>
+          <span>Новая подпапка</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-new-subfolder">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">
+          Родительская папка: <strong id="new-subfolder-parent-name" style="color: var(--text-primary);">...</strong>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Название подпапки</label>
+          <input type="text" id="new-subfolder-name" class="form-input" placeholder="Например: Артерии нижних конечностей" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-new-subfolder">Отмена</button>
+        <button id="btn-submit-new-subfolder" class="btn btn-primary">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Custom Context Menu -->
+  <div id="tree-context-menu" class="custom-context-menu" style="display: none;"></div>
+
+  <!-- Toast notification container -->
+  </div>
+
+  <!-- Radio Option Output Text Editor Modal -->
+  <div id="modal-radio-output-editor" class="modal-overlay">
+    <div id="modal-radio-output-card" class="modal-card" style="width: min(92vw, 1120px); height: min(84vh, 760px); display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="fileText"></span>
+          <span id="radio-output-editor-title">Текст в протокол</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-radio-output-editor">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 14px;">
+        <textarea id="radio-output-editor-textarea" class="form-input" style="flex: 1; width: 100%; height: 100%; resize: none; font-size: 13.5px; line-height: 1.55; padding: 12px;" placeholder="Введите текст для вставки в протокол (поддерживается многострочный текст)..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-radio-output-editor">Отмена</button>
+        <button id="btn-save-radio-output" class="btn btn-primary">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: Trigger Form -->
+  <div id="view-trigger" class="typeflow-view">
+    <div class="form-window-layout">
+      <!-- Split View -->
+      <div class="form-split-view layout-right" id="form-split-view">
+      <!-- Left: Scrollable Interactive Form -->
+      <section class="form-fields-pane" id="form-fields-container">
+        <!-- Dynamically rendered fields, matrices, radios, calcs, show_if blocks -->
+      </section>
+
+      <!-- Resizer Divider -->
+      <div id="trigger-preview-resizer" class="preview-resizer" title="Изменить размер предпросмотра"></div>
+
+      <!-- Right / Bottom: Live Diff Preview -->
+      <section class="form-preview-pane" id="form-preview-pane">
+        <div class="preview-pane-header">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span data-icon="sparkles" style="color: var(--accent-primary);"></span>
+            <span>Живой предпросмотр</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span id="form-preview-counter" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">0 симв.</span>
+            <div class="preview-layout-toggle" role="group" aria-label="Расположение предпросмотра">
+              <button type="button" class="btn-layout-opt active" data-layout="right" title="Расположить справа">Справа</button>
+              <button type="button" class="btn-layout-opt" data-layout="bottom" title="Расположить снизу">Снизу</button>
+              <button type="button" class="btn-layout-opt" data-layout="hidden" title="Скрыть предпросмотр">Скрыть</button>
+            </div>
+          </div>
+        </div>
+        <div id="live-preview-box" class="live-preview-box">
+          <!-- Live rendered text lines with diff flash highlight -->
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom Action Bar -->
+    <footer class="form-bottom-bar">
+      <div class="bottom-bar-left">
+        <button id="btn-reset-norm" class="btn btn-secondary" title="Сбросить все поля к значениям по умолчанию (Ctrl+R)">
+          <span data-icon="rotateCcw"></span>
+          <span>Сбросить к норме</span>
+          <kbd>Ctrl+R</kbd>
+        </button>
+        <button id="btn-form-theme" class="btn btn-ghost btn-icon" title="Переключить тему">
+          <span id="form-theme-icon" class="btn-icon-slot" data-icon="sun"></span>
+        </button>
+        <div class="form-collapse-controls" style="display: flex; align-items: center; gap: 2px; margin-left: 4px;">
+          <button id="btn-expand-all-blocks" class="btn btn-ghost btn-icon btn-xs" title="Развернуть все блоки">
+            <span class="btn-icon-slot" data-icon="chevronsDown"></span>
+          </button>
+          <button id="btn-collapse-all-blocks" class="btn btn-ghost btn-icon btn-xs" title="Свернуть все блоки">
+            <span class="btn-icon-slot" data-icon="chevronsUp"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bottom-bar-right">
+        <button id="btn-copy-form-text" class="btn btn-secondary" title="Скопировать результат в буфер обмена">
+          <span data-icon="copy"></span>
+          <span>Копировать</span>
+        </button>
+        <button id="btn-close-form" class="btn btn-ghost" title="Закрыть окно (Esc)">
+          <span data-icon="x"></span>
+          <span>Закрыть</span>
+          <kbd>Esc</kbd>
+        </button>
+        <button id="btn-insert-form" class="btn btn-primary" title="Вставить в активное окно (Enter)">
+          <span data-icon="cornerDownLeft"></span>
+          <span>Вставить</span>
+          <kbd>Enter</kbd>
+        </button>
+      </div>
+    </footer>
+  </div>
+  </div>
+
+  <!-- VIEW 3: Command Palette (Two-Column Layout) -->
+  <div id="view-palette" class="typeflow-view">
+    <div class="palette-window">
+      <div class="palette-split-layout">
+        <!-- Left Column: Search & Template List -->
+        <div class="palette-left-pane">
+          <div class="palette-input-box">
+            <span class="btn-icon-slot" data-icon="search" style="color: var(--accent-primary); flex-shrink: 0;"></span>
+            <input
+              type="text"
+              id="palette-search-input"
+              class="palette-input"
+              placeholder="Поиск по названию или триггеру (RU / EN)..."
+              autocomplete="off"
+              autofocus
+            >
+          </div>
+          <div id="palette-results-list" class="palette-results">
+            <!-- Search results -->
+          </div>
+          <div class="palette-left-footer">
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <span><kbd>↑</kbd> <kbd>↓</kbd> Выбор</span>
+              <span><kbd>Esc</kbd></span>
+            </div>
+            <div id="palette-count" style="font-family: var(--font-mono); font-size: 11px;">0 найдено</div>
+          </div>
+        </div>
+
+        <!-- Right Column: Live Preview & Action -->
+        <div class="palette-right-pane">
+          <div class="palette-preview-header">
+            <div style="display: flex; flex-direction: column; gap: 2px; overflow: hidden; flex: 1;">
+              <div id="palette-preview-title" class="palette-preview-title">Выберите шаблон</div>
+              <div id="palette-preview-folder" class="palette-preview-folder"></div>
+            </div>
+            <div id="palette-preview-trigger" class="trigger-badge" style="display: none;"></div>
+          </div>
+          <div class="palette-preview-body">
+            <div id="palette-preview-text" class="palette-preview-text">Выберите шаблон слева для предпросмотра</div>
+          </div>
+          <div class="palette-preview-footer">
+            <div class="palette-shortcut-hint">
+              <kbd>Enter</kbd> или 2× клик для вставки
+            </div>
+            <button id="palette-btn-insert" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; font-weight: 600;">
+              <span class="btn-icon-slot" data-icon="sparkles"></span>
+              <span>Вставить</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 4: Quick Folders Switcher -->
+  <div id="view-folders" class="typeflow-view">
+    <div class="folders-window">
+      <div style="display: flex; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); background-color: var(--bg-surface-2);">
+        <button id="btn-enable-all" class="btn btn-secondary btn-sm" style="flex: 1;">
+          <span data-icon="check"></span>
+          <span>Включить все</span>
+        </button>
+        <button id="btn-disable-all" class="btn btn-secondary btn-sm" style="flex: 1;">
+          <span data-icon="x"></span>
+          <span>Отключить все</span>
+        </button>
+      </div>
+
+      <div id="folders-list-container" class="folders-list">
+        <!-- Dynamically populated folder switches -->
+      </div>
+
+      <div class="palette-footer">
+        <span>Отключенные папки не перехватывают триггеры</span>
+        <kbd>Esc</kbd>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Shared Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Component Scripts -->
+  <script src="main.js"></script>
+  <script src="trigger_form.js"></script>
+  <script src="palette.js"></script>
+  <script src="folders.js"></script>
+</body>
+</html>
