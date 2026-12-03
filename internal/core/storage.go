@@ -22,6 +22,8 @@ type Storage struct {
 	FoldersFile       string
 	SettingsFile      string
 	StatsFile         string
+	CalcPresetsFile   string
+	ScalePresetsFile  string
 }
 
 // NewStorage initializes a new Storage instance with the given base directory.
@@ -43,6 +45,8 @@ func NewStorage(baseDir string) (*Storage, error) {
 		FoldersFile:       filepath.Join(absBase, "folders.json"),
 		SettingsFile:      filepath.Join(absBase, "settings.json"),
 		StatsFile:         filepath.Join(absBase, "stats.json"),
+		CalcPresetsFile:   filepath.Join(absBase, "calc_presets.json"),
+		ScalePresetsFile:  filepath.Join(absBase, "scale_presets.json"),
 	}
 
 	if err := os.MkdirAll(s.TemplatesDir, 0755); err != nil {
@@ -660,6 +664,134 @@ func (s *Storage) SaveStats(stats Stats) error {
 	return s.safeWriteJSON(s.StatsFile, stats)
 }
 
+// LoadCalcPresets loads user-defined calculator presets.
+func (s *Storage) LoadCalcPresets() ([]CalcPreset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, err := os.Stat(s.CalcPresetsFile); os.IsNotExist(err) {
+		return []CalcPreset{}, nil
+	}
+	data, err := os.ReadFile(s.CalcPresetsFile)
+	if err != nil {
+		return nil, err
+	}
+	var presets []CalcPreset
+	if err := json.Unmarshal(data, &presets); err != nil {
+		return []CalcPreset{}, nil
+	}
+	return presets, nil
+}
+
+// SaveCalcPreset adds or updates a custom calculator preset.
+func (s *Storage) SaveCalcPreset(preset CalcPreset) (CalcPreset, error) {
+	if preset.ID == "" {
+		preset.ID = "cp_" + GenerateUUID()[:8]
+	}
+	presets, err := s.LoadCalcPresets()
+	if err != nil {
+		presets = []CalcPreset{}
+	}
+	updated := false
+	for i := range presets {
+		if presets[i].ID == preset.ID {
+			presets[i] = preset
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		presets = append(presets, preset)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.safeWriteJSON(s.CalcPresetsFile, presets); err != nil {
+		return preset, err
+	}
+	return preset, nil
+}
+
+// DeleteCalcPreset removes a custom calculator preset by ID.
+func (s *Storage) DeleteCalcPreset(id string) error {
+	presets, err := s.LoadCalcPresets()
+	if err != nil {
+		return err
+	}
+	var remaining []CalcPreset
+	for _, p := range presets {
+		if p.ID != id {
+			remaining = append(remaining, p)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.safeWriteJSON(s.CalcPresetsFile, remaining)
+}
+
+// LoadScalePresets loads user-defined clinical scale presets.
+func (s *Storage) LoadScalePresets() ([]ScalePreset, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, err := os.Stat(s.ScalePresetsFile); os.IsNotExist(err) {
+		return []ScalePreset{}, nil
+	}
+	data, err := os.ReadFile(s.ScalePresetsFile)
+	if err != nil {
+		return nil, err
+	}
+	var presets []ScalePreset
+	if err := json.Unmarshal(data, &presets); err != nil {
+		return []ScalePreset{}, nil
+	}
+	return presets, nil
+}
+
+// SaveScalePreset adds or updates a custom scale preset.
+func (s *Storage) SaveScalePreset(preset ScalePreset) (ScalePreset, error) {
+	if preset.ID == "" {
+		preset.ID = "sp_" + GenerateUUID()[:8]
+	}
+	presets, err := s.LoadScalePresets()
+	if err != nil {
+		presets = []ScalePreset{}
+	}
+	updated := false
+	for i := range presets {
+		if presets[i].ID == preset.ID {
+			presets[i] = preset
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		presets = append(presets, preset)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.safeWriteJSON(s.ScalePresetsFile, presets); err != nil {
+		return preset, err
+	}
+	return preset, nil
+}
+
+// DeleteScalePreset removes a custom scale preset by ID.
+func (s *Storage) DeleteScalePreset(id string) error {
+	presets, err := s.LoadScalePresets()
+	if err != nil {
+		return err
+	}
+	var remaining []ScalePreset
+	for _, p := range presets {
+		if p.ID != id {
+			remaining = append(remaining, p)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.safeWriteJSON(s.ScalePresetsFile, remaining)
+}
+
 // RecordUsage records template insertion in statistics.
 func (s *Storage) RecordUsage(templateID string) error {
 	stats, err := s.LoadStats()
@@ -683,6 +815,9 @@ func (s *Storage) CreateDailyBackup(force bool) (string, error) {
 	today := time.Now().Format("2006-01-02")
 	backupDir := filepath.Join(s.BackupsDir, today)
 
+	// Always prune backups older than BackupKeepDays even if today's snapshot already exists
+	s.pruneOldBackupsLocked(today)
+
 	if fi, err := os.Stat(backupDir); err == nil && fi.IsDir() && !force {
 		return backupDir, nil
 	}
@@ -704,9 +839,6 @@ func (s *Storage) CreateDailyBackup(force bool) (string, error) {
 	destTemplates := filepath.Join(backupDir, "templates")
 	_ = os.RemoveAll(destTemplates)
 	_ = copyDir(s.TemplatesDir, destTemplates)
-
-	// Prune backups older than BackupKeepDays (default 7 days)
-	s.pruneOldBackupsLocked(today)
 
 	return backupDir, nil
 }

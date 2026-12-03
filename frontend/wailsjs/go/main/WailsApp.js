@@ -22,12 +22,20 @@ export function CopyToClipboard(arg1) {
   return window['go']['main']['WailsApp']['CopyToClipboard'](arg1);
 }
 
+export function DeleteCalcPreset(arg1) {
+  return window['go']['main']['WailsApp']['DeleteCalcPreset'](arg1);
+}
+
 export function DeleteFolder(arg1) {
   return window['go']['main']['WailsApp']['DeleteFolder'](arg1);
 }
 
 export function DeleteFolderAdvanced(arg1, arg2, arg3) {
   return window['go']['main']['WailsApp']['DeleteFolderAdvanced'](arg1, arg2, arg3);
+}
+
+export function DeleteScalePreset(arg1) {
+  return window['go']['main']['WailsApp']['DeleteScalePreset'](arg1);
 }
 
 export function DeleteTemplate(arg1) {
@@ -50,6 +58,10 @@ export function ExportData() {
   return window['go']['main']['WailsApp']['ExportData']();
 }
 
+export function GetCalcPresets() {
+  return window['go']['main']['WailsApp']['GetCalcPresets']();
+}
+
 export function GetCurrentTriggerTemplate() {
   return window['go']['main']['WailsApp']['GetCurrentTriggerTemplate']();
 }
@@ -60,6 +72,10 @@ export function GetFolders() {
 
 export function GetInitialData() {
   return window['go']['main']['WailsApp']['GetInitialData']();
+}
+
+export function GetScalePresets() {
+  return window['go']['main']['WailsApp']['GetScalePresets']();
 }
 
 export function GetSettings() {
@@ -154,8 +170,16 @@ export function RestoreTemplate(arg1) {
   return window['go']['main']['WailsApp']['RestoreTemplate'](arg1);
 }
 
+export function SaveCalcPreset(arg1) {
+  return window['go']['main']['WailsApp']['SaveCalcPreset'](arg1);
+}
+
 export function SaveFolder(arg1) {
   return window['go']['main']['WailsApp']['SaveFolder'](arg1);
+}
+
+export function SaveScalePreset(arg1) {
+  return window['go']['main']['WailsApp']['SaveScalePreset'](arg1);
 }
 
 export function SaveSettings(arg1) {
@@ -164,6 +188,10 @@ export function SaveSettings(arg1) {
 
 export function SaveTemplate(arg1) {
   return window['go']['main']['WailsApp']['SaveTemplate'](arg1);
+}
+
+export function SetFolderTriggerKey(arg1, arg2) {
+  return window['go']['main']['WailsApp']['SetFolderTriggerKey'](arg1, arg2);
 }
 
 export function SubmitTriggerForm(arg1) {

@@ -145,9 +145,8 @@
                   <input type="text" id="tpl-trigger-input" class="template-trigger-input" placeholder="напр. ;бца" autocomplete="off" title="Триггер быстрого вызова">
                   <span style="font-size: 11px; color: var(--text-muted); margin-left: 6px;">Клавиша:</span>
                   <select id="tpl-trigger-key-select" class="template-folder-select" style="padding: 2px 6px; font-size: 11px; height: 26px;" title="Клавиша срабатывания триггера">
-                    <option value="default">По умолчанию</option>
-                    <option value="instant">Мгновенно (без разделителя)</option>
                     <option value="space">Пробел (Space)</option>
+                    <option value="instant">Мгновенно (без разделителя)</option>
                     <option value="tab">Табуляция (Tab)</option>
                     <option value="enter">Ввод (Enter)</option>
                   </select>
@@ -826,7 +825,13 @@
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label">Готовый медицинский пресет</label>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <label class="form-label" style="margin: 0;">Готовый медицинский пресет</label>
+            <div style="display: flex; gap: 6px;">
+              <button type="button" id="btn-save-calc-preset" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 2px 8px; height: 24px;">Сохранить в пресеты</button>
+              <button type="button" id="btn-delete-calc-preset" class="btn btn-ghost btn-sm" style="display: none; font-size: 11px; padding: 2px 8px; height: 24px; color: var(--status-danger-text);">Удалить пресет</button>
+            </div>
+          </div>
           <select id="calc-builder-preset" class="form-input">
             <option value="custom">(Пользовательская формула)</option>
             <option value="nascet">NASCET: % стеноза сонной артерии (d_stenosis, d_normal)</option>
@@ -1030,10 +1035,15 @@
               <span class="scale-tab-title">ASPECTS</span>
               <span class="scale-tab-desc">КТ при инсульте в бассейне СМА</span>
             </button>
+            <button type="button" class="scale-tab-btn" data-scale="child_pugh">
+              <span class="scale-tab-title">Child-Pugh (критерии)</span>
+              <span class="scale-tab-desc">Авторасчёт класса A / B / C</span>
+            </button>
+            <div id="custom-scales-tab-list" style="display: flex; flex-direction: column; gap: 4px;"></div>
             <div style="height: 1px; background: var(--border-subtle); margin: 6px 0;"></div>
             <button type="button" class="scale-tab-btn" data-scale="custom">
               <span class="scale-tab-title">+ Своя шкала</span>
-              <span class="scale-tab-desc">Конструктор шкалы</span>
+              <span class="scale-tab-desc">Критерии и автостепень</span>
             </button>
           </div>
 
@@ -1059,7 +1069,22 @@
               </div>
             </div>
 
-            <!-- Custom Scale Editor (visible only when custom selected) -->
+            <!-- Custom / Criteria Scale Editor -->
+            <div id="scale-criteria-section" style="display: none; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <span style="font-weight: 600; font-size: 11.5px;">Критерии шкалы (выбор врача → баллы):</span>
+                <button type="button" id="btn-scale-add-criterion" class="btn btn-secondary btn-sm" style="font-size: 11px;">+ Добавить критерий</button>
+              </div>
+              <div id="scale-criteria-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto;"></div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px;">
+                <span style="font-weight: 600; font-size: 11.5px;">Автовывод степени (порог баллов → текст):</span>
+                <button type="button" id="btn-scale-add-grade" class="btn btn-secondary btn-sm" style="font-size: 11px;">+ Добавить степень</button>
+              </div>
+              <div id="scale-grades-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto;"></div>
+            </div>
+
+            <!-- Classic Custom Scale Editor (visible only when classic custom options used) -->
             <div id="scale-custom-editor" style="display: none; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span style="font-weight: 600; font-size: 11.5px;">Ступени / Критерии шкалы:</span>
@@ -1068,7 +1093,7 @@
             </div>
 
             <!-- Options Table -->
-            <div class="form-group" style="margin-bottom: 0;">
+            <div id="scale-options-group" class="form-group" style="margin-bottom: 0;">
               <label class="form-label" style="font-size: 11px;">Таблица вариантов шкалы (Кнопка на форме -> Текст в протокол):</label>
               <div style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
                 <table class="options-table" style="width: 100%;">
@@ -1094,12 +1119,18 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary btn-close-modal" data-modal="modal-scales">Отмена</button>
-        <button id="btn-submit-scale-insert" class="btn btn-primary">
-          <span data-icon="plus"></span>
-          <span>Вставить шкалу в протокол</span>
-        </button>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-save-scale-preset" class="btn btn-secondary">Сохранить в пресеты</button>
+          <button type="button" id="btn-delete-scale-preset" class="btn btn-ghost" style="display: none; color: var(--status-danger-text);">Удалить пресет</button>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-secondary btn-close-modal" data-modal="modal-scales">Отмена</button>
+          <button id="btn-submit-scale-insert" class="btn btn-primary">
+            <span data-icon="plus"></span>
+            <span>Вставить шкалу в протокол</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -1445,6 +1476,37 @@
   <div id="toast-container" class="toast-container"></div>
 
   <!-- Component Scripts -->
+  <!-- Folder Trigger Key Modal -->
+  <div id="modal-folder-trigger-key" class="modal-overlay">
+    <div class="modal-card" style="width: 420px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="command"></span>
+          <span>Клавиша триггера для папки</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-folder-trigger-key">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="folder-trigger-key-desc" style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 10px;"></p>
+        <div class="form-group">
+          <label class="form-label">Клавиша срабатывания для всех шаблонов папки</label>
+          <select id="folder-trigger-key-select" class="form-input">
+            <option value="space">Пробел (Space)</option>
+            <option value="instant">Мгновенно (без разделителя)</option>
+            <option value="tab">Табуляция (Tab)</option>
+            <option value="enter">Ввод (Enter)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-folder-trigger-key">Отмена</button>
+        <button id="btn-submit-folder-trigger-key" class="btn btn-primary">Применить ко всем</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Trash Modal -->
   <div id="modal-trash" class="modal-overlay">
     <div class="modal-card" style="width: 540px;">
@@ -1468,6 +1530,7 @@
   </div>
 
   <script src="settings_trash.js"></script>
+  <script src="presets_scales.js"></script>
   <script src="main.js"></script>
   <script src="trigger_form.js"></script>
   <script src="palette.js"></script>

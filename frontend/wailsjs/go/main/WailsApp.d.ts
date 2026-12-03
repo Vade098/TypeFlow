@@ -12,9 +12,13 @@ export function CloseWindow(arg1:string):Promise<boolean>;
 
 export function CopyToClipboard(arg1:string):Promise<boolean>;
 
+export function DeleteCalcPreset(arg1:string):Promise<boolean>;
+
 export function DeleteFolder(arg1:string):Promise<boolean>;
 
 export function DeleteFolderAdvanced(arg1:string,arg2:boolean,arg3:string):Promise<boolean>;
+
+export function DeleteScalePreset(arg1:string):Promise<boolean>;
 
 export function DeleteTemplate(arg1:string):Promise<boolean>;
 
@@ -26,11 +30,15 @@ export function ExitApp():Promise<void>;
 
 export function ExportData():Promise<string>;
 
+export function GetCalcPresets():Promise<Array<core.CalcPreset>>;
+
 export function GetCurrentTriggerTemplate():Promise<core.Template>;
 
 export function GetFolders():Promise<Array<core.Folder>>;
 
 export function GetInitialData():Promise<{[key: string]: any}>;
+
+export function GetScalePresets():Promise<Array<core.ScalePreset>>;
 
 export function GetSettings():Promise<core.Settings>;
 
@@ -78,11 +86,17 @@ export function ResetStats():Promise<boolean>;
 
 export function RestoreTemplate(arg1:string):Promise<boolean>;
 
+export function SaveCalcPreset(arg1:core.CalcPreset):Promise<core.CalcPreset>;
+
 export function SaveFolder(arg1:core.Folder):Promise<core.Folder>;
+
+export function SaveScalePreset(arg1:core.ScalePreset):Promise<core.ScalePreset>;
 
 export function SaveSettings(arg1:core.Settings):Promise<boolean>;
 
 export function SaveTemplate(arg1:core.Template):Promise<core.Template>;
+
+export function SetFolderTriggerKey(arg1:string,arg2:string):Promise<number>;
 
 export function SubmitTriggerForm(arg1:string):Promise<boolean>;
 

@@ -537,17 +537,32 @@ func evaluateCalcBlock(b Block, ctx map[string]any) error {
 		numResult = 0.0
 	}
 
+	gradeText := ""
+	if err == nil && len(b.GradeRules) > 0 {
+		for _, rule := range b.GradeRules {
+			if numResult >= rule.Min && numResult <= rule.Max {
+				gradeText = rule.Text
+				break
+			}
+		}
+	}
+
 	calcOutput := b.Prefix + formattedNum + b.Unit + b.Suffix
+	if gradeText != "" {
+		calcOutput = b.Prefix + formattedNum + b.Unit + " — " + gradeText + b.Suffix
+	}
 	if b.Format != "" && !b.HideInputs {
-		fmtCtx := make(map[string]any, len(ctx)+2)
+		fmtCtx := make(map[string]any, len(ctx)+3)
 		for k, v := range ctx {
 			fmtCtx[k] = v
 		}
 		fmtCtx["result"] = formattedNum + b.Unit
 		fmtCtx["result_num"] = formattedNum
+		fmtCtx["grade"] = gradeText
 		calcOutput = b.Prefix + SubstituteVariables(b.Format, fmtCtx) + b.Suffix
 	}
 	ctx[b.ID] = calcOutput
+	ctx[b.ID+"_grade"] = gradeText
 	ctx[b.ID+"_num"] = formattedNum
 	ctx[b.ID+"_formatted"] = calcOutput
 	ctx[b.ID+"_raw"] = numResult

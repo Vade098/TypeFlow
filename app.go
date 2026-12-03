@@ -377,6 +377,44 @@ func (a *WailsApp) RenameFolder(id, name string) (*core.Folder, error) {
 	return f, err
 }
 
+// SetFolderTriggerKey sets trigger_key on the folder and all templates inside it.
+func (a *WailsApp) SetFolderTriggerKey(folderID, triggerKey string) (int, error) {
+	folders, err := a.storage.LoadFolders()
+	if err != nil {
+		return 0, err
+	}
+	found := false
+	for i := range folders {
+		if folders[i].ID == folderID {
+			folders[i].TriggerKey = triggerKey
+			found = true
+			break
+		}
+	}
+	if !found {
+		return 0, fmt.Errorf("folder not found: %s", folderID)
+	}
+	if err := a.storage.SaveFolders(folders); err != nil {
+		return 0, err
+	}
+
+	templates, err := a.storage.LoadTemplates()
+	if err != nil {
+		return 0, err
+	}
+	updated := 0
+	for i := range templates {
+		if templates[i].FolderID != nil && *templates[i].FolderID == folderID {
+			templates[i].TriggerKey = triggerKey
+			if _, err := a.storage.SaveTemplate(&templates[i]); err == nil {
+				updated++
+			}
+		}
+	}
+	a.systemApp.Engine.ReloadTemplates()
+	return updated, nil
+}
+
 func (a *WailsApp) DeleteFolderAdvanced(id string, deleteTemplates bool, moveToFolderID string) (bool, error) {
 	var moveTarget *string
 	if moveToFolderID != "" {
@@ -488,6 +526,36 @@ func (a *WailsApp) RestoreTemplate(id string) (bool, error) {
 
 func (a *WailsApp) EmptyTrash() (int, error) {
 	return a.storage.EmptyTrash()
+}
+
+func (a *WailsApp) GetCalcPresets() ([]core.CalcPreset, error) {
+	return a.storage.LoadCalcPresets()
+}
+
+func (a *WailsApp) SaveCalcPreset(preset core.CalcPreset) (core.CalcPreset, error) {
+	return a.storage.SaveCalcPreset(preset)
+}
+
+func (a *WailsApp) DeleteCalcPreset(id string) (bool, error) {
+	if err := a.storage.DeleteCalcPreset(id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (a *WailsApp) GetScalePresets() ([]core.ScalePreset, error) {
+	return a.storage.LoadScalePresets()
+}
+
+func (a *WailsApp) SaveScalePreset(preset core.ScalePreset) (core.ScalePreset, error) {
+	return a.storage.SaveScalePreset(preset)
+}
+
+func (a *WailsApp) DeleteScalePreset(id string) (bool, error) {
+	if err := a.storage.DeleteScalePreset(id); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (a *WailsApp) DuplicateTemplate(id string) (*core.Template, error) {

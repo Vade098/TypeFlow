@@ -420,6 +420,10 @@ function showContextMenu(e, type, id) {
         <span class="btn-icon-slot" data-icon="type"></span>
         <span>Переименовать</span>
       </div>
+      <div class="context-menu-item" data-action="cm-folder-trigger-key">
+        <span class="btn-icon-slot" data-icon="command"></span>
+        <span>Клавиша триггера для папки...</span>
+      </div>
       <div class="context-menu-divider"></div>
       <div class="context-menu-item danger" data-action="cm-delete-folder">
         <span class="btn-icon-slot" data-icon="trash" style="color: var(--status-danger-text);"></span>
@@ -972,12 +976,15 @@ let savedRange = null;
 
 // Unique ID Generator
 function generateBlockId(prefix = 'fld', extraReserved = null) {
+  let n = 1;
   let id;
   do {
-    id = `${prefix}_${Math.random().toString(36).substr(2, 6)}`;
+    id = `${prefix}_${n}`;
+    n++;
   } while (templateBlocksMap[id] || (extraReserved && extraReserved.has(id)));
   return id;
 }
+window.generateBlockId = generateBlockId;
 
 const TF_FRAGMENT_MIME = 'application/x-typeflow-fragment';
 let lastCopiedFragment = null;
@@ -1760,6 +1767,7 @@ function deleteBlock(blockId) {
 
 // Insert block into canvas at saved cursor position
 function insertBlockIntoCanvas(newBlock) {
+  window.insertBlockIntoCanvas = insertBlockIntoCanvas;
   templateBlocksMap[newBlock.id] = newBlock;
   const pill = createPillElement(newBlock);
   const canvas = document.getElementById('editor-canvas');
@@ -1874,6 +1882,7 @@ function updateEditorCharCount() {
 // Update live preview of final report text
 let previewDebounceTimer = null;
 function updateLivePreview() {
+  window.updateLivePreview = updateLivePreview;
   if (!isLoadingTemplate) {
     scheduleAutoSave();
   }
@@ -2317,17 +2326,18 @@ function renderCalcTagVarsPicker(containerEl, targetInputEl, excludeBlockId = nu
     groups.get(v.group).push(v);
   });
 
-  let html = `<div style="margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-subtle);">
-    <div style="font-size: 10.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">Переменные из тегов шаблона (нажмите, чтобы вставить):</div>
-    <div style="display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto;">`;
+  let html = `<div style="margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-surface-2);">
+    <div style="font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;">Переменные из тегов шаблона (нажмите для вставки в формулу):</div>
+    <div style="display: flex; flex-direction: column; gap: 6px; max-height: 165px; overflow-y: auto;">`;
 
   groups.forEach((items, groupName) => {
-    html += `<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px;">
-      <span style="font-size: 10px; color: var(--text-muted); margin-right: 2px;">${escapeHtml(groupName)}:</span>`;
+    html += `<div style="display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: start; padding: 4px 0; border-bottom: 1px dashed var(--border-subtle);">
+      <div style="font-size: 11px; font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 2px;" title="${escapeHtml(groupName)}">${escapeHtml(groupName)}</div>
+      <div style="display: flex; flex-wrap: wrap; gap: 4px;">`;
     items.forEach(v => {
-      html += `<button type="button" class="btn btn-secondary btn-sm calc-tag-var-chip" data-var-id="${escapeHtml(v.id)}" title="${escapeHtml(v.label)} (${escapeHtml(v.id)})" style="padding: 1px 6px; font-size: 10.5px; height: auto; line-height: 1.4; font-family: var(--font-mono);">${escapeHtml(v.id)} <span style="font-family: var(--font-sans); opacity: 0.75;">(${escapeHtml(v.short)})</span></button>`;
+      html += `<button type="button" class="btn btn-secondary btn-sm calc-tag-var-chip" data-var-id="${escapeHtml(v.id)}" title="${escapeHtml(v.label)} (${escapeHtml(v.id)})" style="padding: 2px 7px; font-size: 10.5px; height: auto; line-height: 1.4; font-family: var(--font-mono);">${escapeHtml(v.id)} <span style="font-family: var(--font-sans); opacity: 0.72;">— ${escapeHtml(v.short)}</span></button>`;
     });
-    html += `</div>`;
+    html += `</div></div>`;
   });
 
   html += `</div></div>`;
@@ -2452,7 +2462,7 @@ async function performSave(isManual = false) {
   }
   const trigger = document.getElementById('tpl-trigger-input')?.value.trim() || '';
   const tKeyEl = document.getElementById('tpl-trigger-key-select');
-  const trigger_key = tKeyEl ? (tKeyEl.value === 'default' ? '' : tKeyEl.value) : '';
+  const trigger_key = tKeyEl ? tKeyEl.value : 'space';
   const folder_id = document.getElementById('tpl-folder-select')?.value || null;
   const blocks = serializeEditorToBlocks();
 
@@ -2549,7 +2559,7 @@ async function selectTemplate(templateId) {
   updateTriggerConflictWarning(template.trigger || '');
   const triggerKeySelect = document.getElementById('tpl-trigger-key-select');
   if (triggerKeySelect) {
-    triggerKeySelect.value = template.trigger_key || 'default';
+    triggerKeySelect.value = (!template.trigger_key || template.trigger_key === 'default') ? 'space' : template.trigger_key;
   }
 
   // Populate templateBlocksMap
@@ -2906,9 +2916,10 @@ async function submitPhraseImport() {
 // ============================================================================
 let editingCalcBlockId = null;
 
-function openCalcBuilderModal(blockId = null) {
+async function openCalcBuilderModal(blockId = null) {
   editingCalcBlockId = blockId;
   const presetSel = document.getElementById('calc-builder-preset');
+  await window.TypeFlowPresets?.refreshCalcPresetsSelect(presetSel);
   const labelInput = document.getElementById('calc-builder-label');
   const idInput = document.getElementById('calc-builder-id');
   const formulaInput = document.getElementById('calc-builder-formula');
@@ -2963,15 +2974,34 @@ function openCalcBuilderModal(blockId = null) {
 function onCalcBuilderPresetChange() {
   const presetSel = document.getElementById('calc-builder-preset');
   const presetKey = presetSel ? presetSel.value : 'custom';
-  const cfg = CALC_PRESETS_CONFIG[presetKey] || CALC_PRESETS_CONFIG['custom'];
+  const savedCustom = window.TypeFlowPresets?.getCalcPreset(presetKey);
+  const cfg = savedCustom ? {
+    label: savedCustom.label,
+    formula: savedCustom.formula,
+    precision: savedCustom.precision,
+    unit: savedCustom.unit,
+    helper: 'Сохранённый пользовательский пресет',
+    vars: []
+  } : (CALC_PRESETS_CONFIG[presetKey] || CALC_PRESETS_CONFIG['custom']);
 
   const labelInput = document.getElementById('calc-builder-label');
   const formulaInput = document.getElementById('calc-builder-formula');
   const unitInput = document.getElementById('calc-builder-unit');
   const precInput = document.getElementById('calc-builder-precision');
+  const prefixInput = document.getElementById('calc-builder-prefix');
+  const suffixInput = document.getElementById('calc-builder-suffix');
+  const formatInput = document.getElementById('calc-builder-format');
   const helperText = document.getElementById('calc-builder-helper-text');
 
-  if (presetKey !== 'custom') {
+  if (savedCustom) {
+    if (labelInput) labelInput.value = savedCustom.label || '';
+    if (formulaInput) formulaInput.value = savedCustom.formula || '';
+    if (unitInput) unitInput.value = savedCustom.unit || '';
+    if (precInput) precInput.value = savedCustom.precision ?? 1;
+    if (prefixInput) prefixInput.value = savedCustom.prefix || '';
+    if (suffixInput) suffixInput.value = savedCustom.suffix || '';
+    if (formatInput) formatInput.value = savedCustom.format || '';
+  } else if (presetKey !== 'custom') {
     if (!editingCalcBlockId) {
       if (labelInput) labelInput.value = cfg.label;
       if (unitInput) unitInput.value = cfg.unit;
@@ -2980,6 +3010,7 @@ function onCalcBuilderPresetChange() {
     if (formulaInput) formulaInput.value = cfg.formula;
   }
   if (helperText) helperText.innerHTML = cfg.helper || '';
+  window.TypeFlowPresets?.updateCalcDeleteBtn();
 
   const tagVarsContainer = document.getElementById('calc-builder-tag-vars');
   renderCalcTagVarsPicker(tagVarsContainer, formulaInput, editingCalcBlockId, () => {
@@ -2989,7 +3020,7 @@ function onCalcBuilderPresetChange() {
     }
   });
 
-  if (presetKey === 'custom') {
+  if (presetKey === 'custom' || savedCustom) {
     const customVars = extractCustomFormulaVarsForTest(formulaInput ? formulaInput.value : '');
     renderCalcTestVariables(customVars);
   } else {
@@ -3101,12 +3132,13 @@ function submitCalcBuilder() {
   const autoInsertVars = document.getElementById('calc-builder-auto-insert-vars')?.checked;
   const hideVars = Boolean(document.getElementById('calc-builder-hide-vars')?.checked);
 
+  const isCustomOrSaved = presetKey === 'custom' || Boolean(window.TypeFlowPresets?.getCalcPreset(presetKey));
   const newBlock = {
     id,
     type: 'calc',
     label,
-    preset: presetKey !== 'custom' ? presetKey : null,
-    formula: presetKey === 'custom' ? formula : '',
+    preset: isCustomOrSaved ? null : presetKey,
+    formula: isCustomOrSaved ? formula : '',
     precision,
     unit,
     prefix,
@@ -3381,13 +3413,18 @@ function renderMatrixBuilderTable() {
   });
 }
 
-function openScalesModal() {
+async function openScalesModal() {
+  await window.TypeFlowPresets?.loadCustomScalePresets();
   selectScaleTab('lirads');
   openModal('modal-scales');
 }
 
 function selectScaleTab(scaleId) {
   currentSelectedScaleId = scaleId;
+
+  if (window.TypeFlowPresets?.selectScale(scaleId)) {
+    return;
+  }
 
   document.querySelectorAll('#scales-tab-list .scale-tab-btn').forEach(btn => {
     if (btn.getAttribute('data-scale') === scaleId) {
@@ -3469,6 +3506,10 @@ function updateScalePreview() {
 }
 
 function submitScaleInsert() {
+  if (window.TypeFlowPresets?.isCriteriaMode()) {
+    window.TypeFlowPresets.insertActiveCriteriaScale();
+    return;
+  }
   const scale = CLINICAL_SCALES[currentSelectedScaleId];
   if (!scale) return;
 
@@ -3502,6 +3543,20 @@ function submitScaleInsert() {
   closeModal('modal-scales');
   updateLivePreview();
   showToast(`Шкала «${scale.title}» добавлена в шаблон`, 'success');
+}
+
+function openFolderTriggerKeyModal(folderId) {
+  targetActionFolderId = folderId;
+  const f = folders.find(x => x.id === folderId);
+  const descEl = document.getElementById('folder-trigger-key-desc');
+  if (descEl) {
+    descEl.textContent = `Папка: «${f ? f.name : folderId}». Выбранная клавиша будет назначена самой папке и всем шаблонам внутри неё.`;
+  }
+  const sel = document.getElementById('folder-trigger-key-select');
+  if (sel) {
+    sel.value = (f && f.trigger_key && f.trigger_key !== 'default') ? f.trigger_key : 'space';
+  }
+  openModal('modal-folder-trigger-key');
 }
 
 function openNewTemplateModal(preselectedFolderId = null) {
@@ -3831,6 +3886,8 @@ function initListeners() {
       openNewTemplateModal(id);
     } else if (action === 'cm-rename-folder' && id) {
       openRenameFolderModal(id);
+    } else if (action === 'cm-folder-trigger-key' && id) {
+      openFolderTriggerKeyModal(id);
     } else if (action === 'cm-delete-folder' && id) {
       openDeleteFolderModal(id);
     } else if (action === 'cm-rename-template' && id) {
@@ -3849,6 +3906,21 @@ function initListeners() {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       saveRadioOutputEditor();
+    }
+  });
+
+  // Folder trigger key modal
+  document.getElementById('btn-submit-folder-trigger-key')?.addEventListener('click', async () => {
+    if (!targetActionFolderId || !window.pywebview?.api) return;
+    const key = document.getElementById('folder-trigger-key-select')?.value || 'space';
+    try {
+      const count = await window.pywebview.api.set_folder_trigger_key(targetActionFolderId, key);
+      closeModal('modal-folder-trigger-key');
+      showToast(`Клавиша триггера применена к шаблонам: ${count ?? 0}`, 'success');
+      await loadData();
+      if (selectedTemplateId) selectTemplate(selectedTemplateId);
+    } catch (err) {
+      showToast('Ошибка при обновлении папки', 'error');
     }
   });
 
@@ -4487,10 +4559,15 @@ function initListeners() {
     const trigger = document.getElementById('new-tpl-trigger').value.trim();
     const content = document.getElementById('new-tpl-text').value;
 
+    const parentFolder = folders.find(f => f.id === folder_id);
+    const inheritedKey = (parentFolder && parentFolder.trigger_key && parentFolder.trigger_key !== 'default')
+      ? parentFolder.trigger_key
+      : 'space';
     const newTemplate = {
       title,
       folder_id,
       trigger,
+      trigger_key: inheritedKey,
       blocks: [
         { type: 'text', content: content || title }
       ]

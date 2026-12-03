@@ -1,12 +1,18 @@
 package system
 
 import (
+	_ "embed"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
+
+//go:embed app.ico
+var embeddedTrayIcon []byte
 
 var (
 	modShell32 = syscall.NewLazyDLL("shell32.dll")
@@ -335,6 +341,13 @@ func (t *SystemTray) runTrayLoop() {
 	if hIcon == 0 {
 		pIconFile, _ := syscall.UTF16PtrFromString("app.ico")
 		hIcon, _, _ = procLoadImageW.Call(0, uintptr(unsafe.Pointer(pIconFile)), 1, 0, 0, 0x0010|0x0040)
+	}
+	if hIcon == 0 && len(embeddedTrayIcon) > 0 {
+		tmpIcon := filepath.Join(os.TempDir(), "typeflow_tray.ico")
+		if err := os.WriteFile(tmpIcon, embeddedTrayIcon, 0644); err == nil {
+			pTmp, _ := syscall.UTF16PtrFromString(tmpIcon)
+			hIcon, _, _ = procLoadImageW.Call(0, uintptr(unsafe.Pointer(pTmp)), 1, 0, 0, 0x0010|0x0040)
+		}
 	}
 	if hIcon == 0 {
 		hIcon, _, _ = procLoadIconW.Call(0, uintptr(IDI_APPLICATION))

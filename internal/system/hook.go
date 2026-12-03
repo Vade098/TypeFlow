@@ -429,9 +429,9 @@ func (h *KeyboardHook) checkTriggers(lastRune rune, suppressTriggerKey bool) boo
 				matched := false
 				isCustomOrNavKey := false
 				if tKey == "" || tKey == "default" {
-					if h.Delimiters[lastRune] {
+					// Default trigger key is Space only (no longer triggers on Tab/Enter automatically)
+					if lastRune == ' ' {
 						matched = true
-						isCustomOrNavKey = lastRune == '\t' || lastRune == '\n' || lastRune == '\r'
 					}
 				} else if tKey != "instant" {
 					if isTriggerKeyMatch(tKey, lastRune) {

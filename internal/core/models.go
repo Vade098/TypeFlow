@@ -8,11 +8,12 @@ import (
 
 // Folder represents a folder in the template hierarchy.
 type Folder struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	ParentID  *string `json:"parent_id"` // can be null
-	Enabled   bool    `json:"enabled"`
-	SortOrder int     `json:"sort_order"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	ParentID   *string `json:"parent_id"` // can be null
+	Enabled    bool    `json:"enabled"`
+	SortOrder  int     `json:"sort_order"`
+	TriggerKey string  `json:"trigger_key,omitempty"`
 }
 
 // Option represents a choice in a radio block.
@@ -55,14 +56,63 @@ type Block struct {
 	RowFormat    *string  `json:"row_format,omitempty"`
 
 	// Calc properties
-	Formula    string  `json:"formula,omitempty"`
-	Preset     *string `json:"preset,omitempty"`
-	Precision  int     `json:"precision,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	HideInputs bool    `json:"hide_inputs,omitempty"`
+	Formula    string      `json:"formula,omitempty"`
+	Preset     *string     `json:"preset,omitempty"`
+	Precision  int         `json:"precision,omitempty"`
+	Unit       string      `json:"unit,omitempty"`
+	HideInputs bool        `json:"hide_inputs,omitempty"`
+	GradeRules []GradeRule `json:"grade_rules,omitempty"`
 
 	// Conditional rule
 	ShowIf *ShowIf `json:"show_if,omitempty"`
+}
+
+// GradeRule maps a numeric score range [Min, Max] to a clinical grade/conclusion text.
+type GradeRule struct {
+	Min  float64 `json:"min"`
+	Max  float64 `json:"max"`
+	Text string  `json:"text"`
+}
+
+// CalcPreset represents a user-saved custom calculator preset.
+type CalcPreset struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Label     string `json:"label"`
+	Formula   string `json:"formula"`
+	Precision int    `json:"precision"`
+	Unit      string `json:"unit"`
+	Prefix    string `json:"prefix"`
+	Suffix    string `json:"suffix"`
+	Format    string `json:"format"`
+}
+
+// ScaleCriterionOption represents a single selectable option inside a scale criterion.
+type ScaleCriterionOption struct {
+	Label  string  `json:"label"`
+	Score  float64 `json:"score"`
+	Output string  `json:"output"`
+}
+
+// ScaleCriterion represents a clinical criterion inside a scale.
+type ScaleCriterion struct {
+	ID      string                 `json:"id"`
+	Label   string                 `json:"label"`
+	Options []ScaleCriterionOption `json:"options"`
+}
+
+// ScalePreset represents a clinical scale preset (criteria-based or classic radio options).
+type ScalePreset struct {
+	ID          string           `json:"id"`
+	Title       string           `json:"title"`
+	FullName    string           `json:"full_name"`
+	Badge       string           `json:"badge"`
+	Description string           `json:"description"`
+	Label       string           `json:"label"`
+	Prefix      string           `json:"prefix"`
+	Criteria    []ScaleCriterion `json:"criteria,omitempty"`
+	GradeRules  []GradeRule      `json:"grade_rules,omitempty"`
+	Options     []Option         `json:"options,omitempty"`
 }
 
 // GetRowFormat returns the row format string or empty if nil.

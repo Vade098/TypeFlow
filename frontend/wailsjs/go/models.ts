@@ -16,6 +16,22 @@ export namespace core {
 	        this.visgroup = source["visgroup"];
 	    }
 	}
+	export class GradeRule {
+	    min: number;
+	    max: number;
+	    text: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GradeRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.min = source["min"];
+	        this.max = source["max"];
+	        this.text = source["text"];
+	    }
+	}
 	export class Option {
 	    label: string;
 	    output: string;
@@ -57,6 +73,7 @@ export namespace core {
 	    precision?: number;
 	    unit?: string;
 	    hide_inputs?: boolean;
+	    grade_rules?: GradeRule[];
 	    show_if?: ShowIf;
 	
 	    static createFrom(source: any = {}) {
@@ -91,6 +108,7 @@ export namespace core {
 	        this.precision = source["precision"];
 	        this.unit = source["unit"];
 	        this.hide_inputs = source["hide_inputs"];
+	        this.grade_rules = this.convertValues(source["grade_rules"], GradeRule);
 	        this.show_if = this.convertValues(source["show_if"], ShowIf);
 	    }
 	
@@ -112,12 +130,41 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class CalcPreset {
+	    id: string;
+	    name: string;
+	    label: string;
+	    formula: string;
+	    precision: number;
+	    unit: string;
+	    prefix: string;
+	    suffix: string;
+	    format: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalcPreset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.label = source["label"];
+	        this.formula = source["formula"];
+	        this.precision = source["precision"];
+	        this.unit = source["unit"];
+	        this.prefix = source["prefix"];
+	        this.suffix = source["suffix"];
+	        this.format = source["format"];
+	    }
+	}
 	export class Folder {
 	    id: string;
 	    name: string;
 	    parent_id?: string;
 	    enabled: boolean;
 	    sort_order: number;
+	    trigger_key?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Folder(source);
@@ -130,9 +177,110 @@ export namespace core {
 	        this.parent_id = source["parent_id"];
 	        this.enabled = source["enabled"];
 	        this.sort_order = source["sort_order"];
+	        this.trigger_key = source["trigger_key"];
 	    }
 	}
 	
+	
+	export class ScaleCriterionOption {
+	    label: string;
+	    score: number;
+	    output: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScaleCriterionOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.score = source["score"];
+	        this.output = source["output"];
+	    }
+	}
+	export class ScaleCriterion {
+	    id: string;
+	    label: string;
+	    options: ScaleCriterionOption[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScaleCriterion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.options = this.convertValues(source["options"], ScaleCriterionOption);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ScalePreset {
+	    id: string;
+	    title: string;
+	    full_name: string;
+	    badge: string;
+	    description: string;
+	    label: string;
+	    prefix: string;
+	    criteria?: ScaleCriterion[];
+	    grade_rules?: GradeRule[];
+	    options?: Option[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScalePreset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.full_name = source["full_name"];
+	        this.badge = source["badge"];
+	        this.description = source["description"];
+	        this.label = source["label"];
+	        this.prefix = source["prefix"];
+	        this.criteria = this.convertValues(source["criteria"], ScaleCriterion);
+	        this.grade_rules = this.convertValues(source["grade_rules"], GradeRule);
+	        this.options = this.convertValues(source["options"], Option);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class WindowGeometry {
 	    x: number;
 	    y: number;
