@@ -420,6 +420,31 @@ func TestKeyboardHookHotkeys(t *testing.T) {
 	}
 }
 
+func TestParseHotkeyScanCodeLayoutIndependence(t *testing.T) {
+	b, ok := ParseHotkey("Ctrl+Alt+S")
+	if !ok {
+		t.Fatalf("ParseHotkey('Ctrl+Alt+S') failed")
+	}
+	if !b.Ctrl || !b.Alt || b.Shift || b.Win {
+		t.Fatalf("unexpected modifiers: %+v", b)
+	}
+	if b.ScanCode != 0x1F {
+		t.Fatalf("expected ScanCode 0x1F for S, got 0x%X", b.ScanCode)
+	}
+	// Match even if VK differs (e.g. non-EN layout) as long as physical ScanCode is 0x1F
+	if !b.matches(true, true, false, false, 0x00, 0x1F) {
+		t.Errorf("expected Ctrl+Alt+S to match by physical ScanCode 0x1F regardless of VK")
+	}
+	// Should not match wrong scan code
+	if b.matches(true, true, false, false, 'S', 0x21) {
+		t.Errorf("expected Ctrl+Alt+S NOT to match ScanCode 0x21 (F)")
+	}
+	// Fallback to VK when scanCode is 0
+	if !b.matches(true, true, false, false, 'S', 0) {
+		t.Errorf("expected Ctrl+Alt+S to fall back to VK when ScanCode is 0")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 5. Engine Tests (Tasks, Replace, Capture, Folders Filter, Pause)
 // ---------------------------------------------------------------------------

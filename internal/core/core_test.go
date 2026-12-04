@@ -1144,3 +1144,99 @@ func TestCalcWithHiddenMatrixDefaultsToZero(t *testing.T) {
 		t.Fatalf("expected hidden matrix to contribute 0 (pe_pct='0.0%%'), got %v", ctx["pe_pct"])
 	}
 }
+
+func TestCheckCondition_CalcOperatorsAndRange(t *testing.T) {
+	minVal := 18.5
+	maxVal := 24.9
+	blocks := []Block{
+		{ID: "weight", Type: "input", InputType: "number"},
+		{ID: "height", Type: "input", InputType: "number"},
+		{
+			ID:        "bmi",
+			Type:      "calc",
+			Preset:    strPtr("bmi"),
+			Precision: 1,
+		},
+		{
+			ID:      "snip_normal",
+			Type:    "text",
+			Content: " ИМТ в пределах нормы.",
+			ShowIf:  &ShowIf{FieldID: "bmi", Operator: "range", Min: &minVal, Max: &maxVal},
+		},
+		{
+			ID:      "snip_over",
+			Type:    "text",
+			Content: " Избыточная масса тела.",
+			ShowIf:  &ShowIf{FieldID: "bmi", Operator: "gte", Equals: 25},
+		},
+		{
+			ID:      "snip_under",
+			Type:    "text",
+			Content: " Дефицит массы тела.",
+			ShowIf:  &ShowIf{FieldID: "bmi", Operator: "lt", Equals: 18.5},
+		},
+		{
+			ID:      "snip_exact",
+			Type:    "text",
+			Content: " (ровно 25)",
+			ShowIf:  &ShowIf{FieldID: "bmi", Operator: "eq", Equals: 25},
+		},
+	}
+
+	// Normal BMI ~22.0
+	outNorm := RenderTemplate(blocks, map[string]any{"weight": "70", "height": "178"})
+	if !strings.Contains(outNorm, "ИМТ в пределах нормы.") {
+		t.Errorf("expected normal BMI snippet, got %q", outNorm)
+	}
+	if strings.Contains(outNorm, "Избыточная") || strings.Contains(outNorm, "Дефицит") {
+		t.Errorf("unexpected overweight/underweight snippet in %q", outNorm)
+	}
+
+	// Exact 25.0 (100 kg / 2.00 m^2)
+	outExact := RenderTemplate(blocks, map[string]any{"weight": "100", "height": "200"})
+	if !strings.Contains(outExact, "Избыточная масса тела.") || !strings.Contains(outExact, "(ровно 25)") {
+		t.Errorf("expected >= 25 and == 25 snippets, got %q", outExact)
+	}
+
+	// Underweight ~15.4
+	outUnder := RenderTemplate(blocks, map[string]any{"weight": "50", "height": "180"})
+	if !strings.Contains(outUnder, "Дефицит массы тела.") {
+		t.Errorf("expected underweight snippet, got %q", outUnder)
+	}
+}
+
+func TestDetectCyclicDependencies(t *testing.T) {
+	// Cyclic: calc_1 depends on inp_1, inp_1 has show_if on calc_1
+	cyclic := []Block{
+		{
+			ID:     "inp_1",
+			Type:   "input",
+			ShowIf: &ShowIf{FieldID: "calc_1", Operator: "gt", Equals: 5},
+		},
+		{
+			ID:      "calc_1",
+			Type:    "calc",
+			Formula: "inp_1 * 2",
+		},
+	}
+	hasCycle, cycle := DetectCyclicDependencies(cyclic)
+	if !hasCycle || len(cycle) < 2 {
+		t.Fatalf("expected cycle to be detected, got hasCycle=%v cycle=%v", hasCycle, cycle)
+	}
+
+	// EvaluateTemplateContext must still terminate safely even if given cyclic blocks
+	_ = EvaluateTemplateContext(cyclic, map[string]any{"inp_1": "10"})
+
+	// Non-cyclic: inp_1 -> calc_1 -> snip_1
+	acyclic := []Block{
+		{ID: "inp_1", Type: "input"},
+		{ID: "calc_1", Type: "calc", Formula: "inp_1 * 2"},
+		{ID: "snip_1", Type: "text", Content: "High", ShowIf: &ShowIf{FieldID: "calc_1", Operator: "gt", Equals: 10}},
+	}
+	hasCycle2, _ := DetectCyclicDependencies(acyclic)
+	if hasCycle2 {
+		t.Fatalf("expected no cycle for acyclic blocks")
+	}
+}
+
+func strPtr(s string) *string { return &s }

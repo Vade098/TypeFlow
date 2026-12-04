@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/jchv/go-webview2"
 	"typeflow/internal/core"
@@ -189,7 +190,10 @@ func (p *PopupWindow) Start() {
 		dataPath := filepath.Join(os.Getenv("APPDATA"), "TypeFlow", "webview_popup")
 		_ = os.MkdirAll(dataPath, 0755)
 
+		hiddenHwnd := system.CreateHiddenPopupWindow("TypeFlow", 820, 520)
+
 		wv := webview2.NewWithOptions(webview2.WebViewOptions{
+			Window:    unsafe.Pointer(hiddenHwnd),
 			Debug:     false,
 			DataPath:  dataPath,
 			AutoFocus: true,

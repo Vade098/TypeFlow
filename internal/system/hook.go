@@ -114,12 +114,30 @@ type HookEvent struct {
 }
 
 // HotkeyBinding represents a parsed global hotkey combination.
+// Uses hardware ScanCode for layout-independent matching (e.g. Ctrl+Alt+S works on EN/RU/etc.).
 type HotkeyBinding struct {
-	Ctrl  bool
-	Alt   bool
-	Shift bool
-	Win   bool
-	VK    uint32
+	Ctrl     bool
+	Alt      bool
+	Shift    bool
+	Win      bool
+	VK       uint32
+	ScanCode uint32
+}
+
+// Standard Windows Set 1 hardware scan codes (layout-independent).
+var keyScanCodes = map[string]uint32{
+	"ESC": 0x01, "ESCAPE": 0x01,
+	"1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "5": 0x06,
+	"6": 0x07, "7": 0x08, "8": 0x09, "9": 0x0A, "0": 0x0B,
+	"TAB": 0x0F,
+	"Q": 0x10, "W": 0x11, "E": 0x12, "R": 0x13, "T": 0x14, "Y": 0x15, "U": 0x16, "I": 0x17, "O": 0x18, "P": 0x19,
+	"ENTER": 0x1C, "RETURN": 0x1C,
+	"A": 0x1E, "S": 0x1F, "D": 0x20, "F": 0x21, "G": 0x22, "H": 0x23, "J": 0x24, "K": 0x25, "L": 0x26,
+	"Z": 0x2C, "X": 0x2D, "C": 0x2E, "V": 0x2F, "B": 0x30, "N": 0x31, "M": 0x32,
+	"SPACE": 0x39,
+	"F1": 0x3B, "F2": 0x3C, "F3": 0x3D, "F4": 0x3E, "F5": 0x3F,
+	"F6": 0x40, "F7": 0x41, "F8": 0x42, "F9": 0x43, "F10": 0x44,
+	"F11": 0x57, "F12": 0x58,
 }
 
 type hotkeyConfig struct {
@@ -136,6 +154,9 @@ func ParseHotkey(spec string) (HotkeyBinding, bool) {
 		p := strings.TrimSpace(strings.ToUpper(raw))
 		if p == "" {
 			continue
+		}
+		if sc, ok := keyScanCodes[p]; ok {
+			b.ScanCode = sc
 		}
 		switch p {
 		case "CTRL", "CONTROL":
@@ -177,12 +198,17 @@ func ParseHotkey(spec string) (HotkeyBinding, bool) {
 			}
 		}
 	}
-	return b, b.VK != 0
+	return b, b.VK != 0 || b.ScanCode != 0
 }
 
-func (b HotkeyBinding) matches(ctrl, alt, shift, win bool, vk uint32) bool {
-	return b.VK != 0 && b.VK == vk &&
-		b.Ctrl == ctrl && b.Alt == alt && b.Shift == shift && b.Win == win
+func (b HotkeyBinding) matches(ctrl, alt, shift, win bool, vk, scanCode uint32) bool {
+	if b.Ctrl != ctrl || b.Alt != alt || b.Shift != shift || b.Win != win {
+		return false
+	}
+	if b.ScanCode != 0 && scanCode != 0 {
+		return b.ScanCode == scanCode
+	}
+	return b.VK != 0 && b.VK == vk
 }
 
 // KeyboardHook captures keystrokes, tracks active triggers, and handles hotkeys.
@@ -678,12 +704,24 @@ func lowLevelKeyboardProc(nCode uintptr, wParam uintptr, lParam uintptr) uintptr
 		return res
 	}
 
-	// Check modifiers
+	// Check modifiers (distinguishing AltGr = RightAlt without LeftAlt/RightCtrl)
 	ctrlState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_CONTROL))
 	ctrlDown := ctrlState&0x8000 != 0
 
+	rCtrlState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_RCONTROL))
+	rCtrlDown := rCtrlState&0x8000 != 0
+
 	altState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_MENU))
 	altDown := (altState&0x8000 != 0) || (kb.Flags&LLKHF_ALTDOWN != 0)
+
+	lAltState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_LMENU))
+	lAltDown := lAltState&0x8000 != 0
+	rAltState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_RMENU))
+	rAltDown := rAltState&0x8000 != 0
+
+	// On Windows, AltGr sends synthetic LControl + RMenu. Only treat it as AltGr
+	// if the active layout actually maps Ctrl+Alt+<key> to a printable character.
+	isAltGr := rAltDown && !lAltDown && !rCtrlDown && producesAltGrChar(vk, kb.ScanCode, fg)
 
 	shiftState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_SHIFT))
 	shiftDown := shiftState&0x8000 != 0
@@ -692,30 +730,35 @@ func lowLevelKeyboardProc(nCode uintptr, wParam uintptr, lParam uintptr) uintptr
 	rwinState, _, _ := procGetAsyncKeyState.Call(uintptr(VK_RWIN))
 	winDown := (lwinState&0x8000 != 0) || (rwinState&0x8000 != 0)
 
+	sc := kb.ScanCode & 0xFF
+
 	// ----------------------------------------------------
-	// Global Hotkeys
+	// Global Hotkeys (matched by physical ScanCode, layout-independent)
 	// ----------------------------------------------------
-	if hk := h.hotkeys.Load(); hk != nil {
-		if hk.Search.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
-			h.ClearBuffer()
-			h.TriggerHotkey("search")
-			return 1
-		}
-		if hk.Capture.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
-			h.ClearBuffer()
-			h.TriggerHotkey("capture")
-			return 1
-		}
-		if hk.Folders.matches(ctrlDown, altDown, shiftDown, winDown, vk) {
-			h.ClearBuffer()
-			h.TriggerHotkey("toggle_folders")
-			return 1
+	if !isAltGr {
+		if hk := h.hotkeys.Load(); hk != nil {
+			if hk.Search.matches(ctrlDown, altDown, shiftDown, winDown, vk, sc) {
+				h.ClearBuffer()
+				h.TriggerHotkey("search")
+				return 1
+			}
+			if hk.Capture.matches(ctrlDown, altDown, shiftDown, winDown, vk, sc) {
+				h.ClearBuffer()
+				h.TriggerHotkey("capture")
+				return 1
+			}
+			if hk.Folders.matches(ctrlDown, altDown, shiftDown, winDown, vk, sc) {
+				h.ClearBuffer()
+				h.TriggerHotkey("toggle_folders")
+				return 1
+			}
 		}
 	}
 
-	// If Ctrl or Alt or Win is held (other than hotkeys), clear buffer for copy/paste/cut/select-all
-	if ctrlDown || (altDown && !(ctrlDown && altDown)) || winDown {
-		if vk == VK_C || vk == VK_V || vk == VK_X || vk == VK_A || vk == VK_Z {
+	// If Ctrl or Alt or Win is held (other than hotkeys and AltGr), clear buffer for copy/paste/cut/select-all/undo
+	if !isAltGr && (ctrlDown || (altDown && !(ctrlDown && altDown)) || winDown) {
+		if sc == 0x2E || sc == 0x2F || sc == 0x2D || sc == 0x1E || sc == 0x2C ||
+			vk == VK_C || vk == VK_V || vk == VK_X || vk == VK_A || vk == VK_Z {
 			h.ClearBuffer()
 		}
 		res, _, _ := procCallNextHookEx.Call(h.hKbHook, nCode, wParam, lParam)
@@ -763,6 +806,33 @@ func isModifierKey(vk uint32) bool {
 	default:
 		return false
 	}
+}
+
+// producesAltGrChar checks if the active keyboard layout maps Ctrl+Alt+<key> to a printable character (AltGr).
+func producesAltGrChar(vk uint32, scanCode uint32, hwnd uintptr) bool {
+	tid, _ := GetWindowThreadProcessID(hwnd)
+	var hkl uintptr
+	if tid != 0 {
+		hkl, _, _ = procGetKeyboardLayout.Call(uintptr(tid))
+	}
+	if hkl == 0 {
+		hkl, _, _ = procGetKeyboardLayout.Call(0)
+	}
+	var keyState [256]byte
+	keyState[VK_CONTROL] = 0x80
+	keyState[VK_MENU] = 0x80
+	var buf [4]uint16
+	// flag 4 (Windows 10+): do not change keyboard state
+	ret, _, _ := procToUnicodeEx.Call(
+		uintptr(vk),
+		uintptr(scanCode),
+		uintptr(unsafe.Pointer(&keyState[0])),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+		4,
+		hkl,
+	)
+	return int32(ret) > 0 && buf[0] >= 0x20
 }
 
 func vkToRune(vk uint32, scanCode uint32, hwnd uintptr) (rune, bool) {

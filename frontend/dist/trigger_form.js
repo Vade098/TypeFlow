@@ -148,12 +148,59 @@ function formatAutoTime(val) {
   return val;
 }
 
+function parseConditionNumber(val) {
+  if (val === undefined || val === null || val === '') return NaN;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+  const s = String(val).trim().replace(',', '.').replace(/\s+/g, '');
+  if (s === '') return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function resolveConditionNumeric(fieldId, values) {
+  const keys = [`${fieldId}_raw`, `${fieldId}_num`, fieldId, `${fieldId}_label`, `${fieldId}_selected`];
+  for (const k of keys) {
+    const n = parseConditionNumber(values[k]);
+    if (!Number.isNaN(n)) return n;
+  }
+  return NaN;
+}
+
 // Check show_if condition
 function checkCondition(block, values) {
   const showIf = block.show_if;
   if (!showIf || !showIf.field_id) return true;
 
+  const op = String(showIf.operator || '').toLowerCase().trim();
+  if (op === 'range') {
+    const num = resolveConditionNumeric(showIf.field_id, values);
+    if (Number.isNaN(num)) return false;
+    const hasMin = showIf.min !== undefined && showIf.min !== null && showIf.min !== '';
+    const hasMax = showIf.max !== undefined && showIf.max !== null && showIf.max !== '';
+    if (!hasMin && !hasMax) return false;
+    let minVal = hasMin ? parseConditionNumber(showIf.min) : -Infinity;
+    let maxVal = hasMax ? parseConditionNumber(showIf.max) : Infinity;
+    if (Number.isNaN(minVal) || Number.isNaN(maxVal)) return false;
+    if (minVal > maxVal) [minVal, maxVal] = [maxVal, minVal];
+    return num >= minVal && num <= maxVal;
+  }
+
+  if (op === 'eq' || op === 'gt' || op === 'lt' || op === 'gte' || op === 'lte') {
+    const num = resolveConditionNumeric(showIf.field_id, values);
+    if (Number.isNaN(num)) return false;
+    const target = parseConditionNumber(showIf.equals !== undefined && showIf.equals !== '' ? showIf.equals : showIf.min);
+    if (Number.isNaN(target)) return false;
+    switch (op) {
+      case 'eq': return Math.abs(num - target) < 1e-9;
+      case 'gt': return num > target;
+      case 'lt': return num < target;
+      case 'gte': return num >= target;
+      case 'lte': return num <= target;
+    }
+  }
+
   const actual = values[showIf.field_id];
+  const raw = values[`${showIf.field_id}_raw`];
   const expected = showIf.equals;
 
   if (typeof expected === 'boolean') {
@@ -161,6 +208,11 @@ function checkCondition(block, values) {
   }
   if (Array.isArray(expected)) {
     return expected.includes(actual) || expected.map(String).includes(String(actual));
+  }
+  const expNum = parseConditionNumber(expected);
+  const actNum = raw !== undefined ? parseConditionNumber(raw) : parseConditionNumber(actual);
+  if (!Number.isNaN(expNum) && !Number.isNaN(actNum)) {
+    return Math.abs(actNum - expNum) < 1e-9;
   }
   return String(actual ?? '').trim() === String(expected ?? '').trim();
 }
@@ -557,12 +609,25 @@ function renderFormUI() {
         blockCard.classList.toggle('is-collapsed');
       });
 
+      let calcDebounceTimer = null;
       blockCard.querySelectorAll('.calc-var-input').forEach(inp => {
-        inp.addEventListener('input', async (e) => {
+        const commitCalcInput = async () => {
+          if (calcDebounceTimer) {
+            clearTimeout(calcDebounceTimer);
+            calcDebounceTimer = null;
+          }
+          const varId = inp.getAttribute('data-var-id');
+          formValues[varId] = inp.value;
+          await onFieldChanged(b.id);
+        };
+        inp.addEventListener('input', (e) => {
           const varId = inp.getAttribute('data-var-id');
           formValues[varId] = e.target.value;
-          await onFieldChanged(b.id);
+          if (calcDebounceTimer) clearTimeout(calcDebounceTimer);
+          calcDebounceTimer = setTimeout(commitCalcInput, 450);
         });
+        inp.addEventListener('change', commitCalcInput);
+        inp.addEventListener('blur', commitCalcInput);
       });
 
       const hideChk = blockCard.querySelector('.calc-hide-inputs-checkbox');
@@ -671,8 +736,8 @@ async function updateCalculations() {
 
 // Handle field change event
 async function onFieldChanged(changedBlockId) {
-  updateConditionalVisibility();
   await updateCalculations();
+  updateConditionalVisibility();
   await updateLivePreview(changedBlockId);
 }
 
@@ -971,36 +1036,36 @@ function initListeners() {
   initResizer();
 
   // Global Keybindings: Enter (submit), Shift+Enter (textarea newline), Esc (cancel), Ctrl+R (reset)
-  window.addEventListener('keydown', (e) => {
+  window.addEventListener('keydown', async (e) => {
     if (window.currentMode && window.currentMode !== 'trigger') return;
 
-    if (e.key === 'Escape') {
+    if (e.code === 'Escape' || e.key === 'Escape') {
       e.preventDefault();
       cancelForm();
       return;
     }
 
-    if (e.key === 'r' && (e.ctrlKey || e.metaKey)) {
+    if ((e.code === 'KeyR' || e.key === 'r' || e.key === 'R') && (e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
       resetToNorm();
       return;
     }
 
-    if (e.key === 'Enter') {
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
       const target = e.target;
       const isTextArea = target && target.tagName === 'TEXTAREA';
-      if (isTextArea) {
-        if (e.shiftKey) {
-          // Shift+Enter inserts newline in textarea
-          return;
-        }
-        e.preventDefault();
-        submitAndInsert();
-      } else {
-        // In input, radio, checkbox, matrix or anywhere else: Enter submits form
-        e.preventDefault();
-        submitAndInsert();
+      if (isTextArea && e.shiftKey) {
+        // Shift+Enter inserts newline in textarea
+        return;
       }
+      e.preventDefault();
+      if (target && target.classList && target.classList.contains('calc-var-input')) {
+        const varId = target.getAttribute('data-var-id');
+        if (varId) formValues[varId] = target.value;
+        await updateCalculations();
+        updateConditionalVisibility();
+      }
+      submitAndInsert();
     }
   });
 }

@@ -1330,6 +1330,7 @@ function insertFragmentIntoCanvas(resolvedItems) {
 
   updateEditorCharCount();
   updateLivePreview();
+  recordEditorHistory(true);
 }
 
 function updatePasteTagButtonState() {
@@ -1658,12 +1659,79 @@ function generateTimestampTitle() {
   return `${hms} (${idx})`;
 }
 
+function extractFormulaVarIds(formula) {
+  if (!formula) return [];
+  const matches = String(formula).match(/\{?([a-zA-Z_][a-zA-Z0-9_]*)\}?/g) || [];
+  const reserved = new Set(['min', 'max', 'abs', 'round', 'floor', 'ceil', 'sqrt', 'pow', 'log', 'log10', 'exp', 'sin', 'cos', 'tan']);
+  const out = new Set();
+  for (const raw of matches) {
+    const clean = raw.replace(/^\{|\}$/g, '');
+    if (reserved.has(clean.toLowerCase())) continue;
+    const base = clean.replace(/_(raw|num)$/, '');
+    out.add(clean);
+    out.add(base);
+  }
+  return Array.from(out);
+}
+
+function getBlockDirectDeps(block, blocksMap) {
+  const deps = new Set();
+  if (!block) return deps;
+  if (block.show_if && block.show_if.field_id && blocksMap[block.show_if.field_id]) {
+    deps.add(block.show_if.field_id);
+  }
+  if (block.type === 'calc') {
+    if (block.preset && CALC_PRESETS_CONFIG[block.preset]?.vars) {
+      CALC_PRESETS_CONFIG[block.preset].vars.forEach(v => {
+        if (blocksMap[v.id]) deps.add(v.id);
+      });
+    }
+    if (block.formula) {
+      extractFormulaVarIds(block.formula).forEach(v => {
+        if (blocksMap[v]) deps.add(v);
+      });
+    }
+  }
+  deps.delete(block.id);
+  return deps;
+}
+
+// Returns true if adding dependency (sourceId -> targetDepId) would create a cycle
+function wouldCreateCycle(blocksMap, sourceId, targetDepId) {
+  if (!sourceId || !targetDepId) return false;
+  if (sourceId === targetDepId) return true;
+  const visited = new Set();
+  const stack = [targetDepId];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === sourceId) return true;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    const deps = getBlockDirectDeps(blocksMap[cur], blocksMap);
+    deps.forEach(d => {
+      if (!visited.has(d)) stack.push(d);
+    });
+  }
+  return false;
+}
+
+function detectCycleInMap(blocksMap) {
+  for (const id of Object.keys(blocksMap)) {
+    const deps = getBlockDirectDeps(blocksMap[id], blocksMap);
+    for (const d of deps) {
+      if (wouldCreateCycle(blocksMap, id, d)) return true;
+    }
+  }
+  return false;
+}
+
 // Icon helper for pills
 function getPillIcon(type, block = null) {
   if (type === 'input') {
     if (block && block.auto_time_format) return window.icons?.clock || window.icons?.type || '';
     return window.icons?.type || '';
   }
+  if (type === 'text') return window.icons?.fileText || window.icons?.type || '';
   if (type === 'time') return window.icons?.clock || '';
   if (type === 'radio') return window.icons?.checkCircle || '';
   if (type === 'calc') return window.icons?.calculator || '';
@@ -1763,6 +1831,7 @@ function deleteBlock(blockId) {
   }
   updateEditorCharCount();
   updateLivePreview();
+  recordEditorHistory(true);
 }
 
 // Insert block into canvas at saved cursor position
@@ -1806,6 +1875,7 @@ function insertBlockIntoCanvas(newBlock) {
   selectPill(newBlock.id);
   updateEditorCharCount();
   updateLivePreview();
+  recordEditorHistory(true);
 
   // Focus label in inspector
   const labelInput = document.getElementById('prop-label');
@@ -1885,6 +1955,9 @@ function updateLivePreview() {
   window.updateLivePreview = updateLivePreview;
   if (!isLoadingTemplate) {
     scheduleAutoSave();
+    if (!isRestoringHistory) {
+      recordEditorHistory(false);
+    }
   }
   clearTimeout(previewDebounceTimer);
   previewDebounceTimer = setTimeout(async () => {
@@ -1917,6 +1990,10 @@ function updateLivePreview() {
           } else if (b.preset === 'bmi') {
             if (!sampleValues['weight']) sampleValues['weight'] = '75';
             if (!sampleValues['height']) sampleValues['height'] = '178';
+          } else if (b.formula) {
+            extractFormulaVarIds(b.formula).forEach(v => {
+              if (sampleValues[v] === undefined) sampleValues[v] = '10';
+            });
           }
         }
       });
@@ -1971,6 +2048,7 @@ function openTagInspector(blockId) {
   // Badge & Icon
   const isTime = block.type === 'input' && block.auto_time_format;
   const typeTextMap = {
+    text: 'Условный фрагмент',
     input: isTime ? 'Время' : 'Текст / Число',
     radio: 'Выбор одного',
     matrix_checkbox: 'Матрица чекбоксов',
@@ -2004,7 +2082,11 @@ function openTagInspector(blockId) {
     if (other && other.id !== block.id && allowedParentTypes.includes(other.type)) {
       const opt = document.createElement('option');
       opt.value = other.id;
-      opt.textContent = `${other.label || other.id} [${other.id}]`;
+      const createsCycle = wouldCreateCycle(templateBlocksMap, block.id, other.id);
+      opt.textContent = `${other.label || other.id} [${other.id}]${createsCycle ? ' (цикл запрещён)' : ''}`;
+      if (createsCycle) {
+        opt.disabled = true;
+      }
       parentSelect.appendChild(opt);
       addedParentIds.add(other.id);
     }
@@ -2040,7 +2122,7 @@ function openTagInspector(blockId) {
     }
     parentSelect.value = matchedParentId;
     valGroup.style.display = 'block';
-    renderShowIfValueControl(matchedParentId, showIf.equals);
+    renderShowIfValueControl(matchedParentId, showIf);
   } else {
     if (showIf && showIf.field_id) {
       // Parent block does not exist in templateBlocksMap; clean up broken link safely
@@ -2054,6 +2136,12 @@ function openTagInspector(blockId) {
   }
 
   // Type specific sections
+  const snippetSec = document.getElementById('inspector-snippet-settings');
+  if (snippetSec) snippetSec.style.display = block.type === 'text' ? 'block' : 'none';
+  if (block.type === 'text') {
+    const snippetEl = document.getElementById('prop-snippet-content');
+    if (snippetEl) snippetEl.value = block.content || '';
+  }
   document.getElementById('inspector-input-settings').style.display = block.type === 'input' ? 'block' : 'none';
   document.getElementById('inspector-radio-settings').style.display = block.type === 'radio' ? 'block' : 'none';
   document.getElementById('inspector-calc-settings').style.display = block.type === 'calc' ? 'block' : 'none';
@@ -2103,8 +2191,8 @@ function closeTagInspector() {
   document.getElementById('inspector-empty').style.display = 'flex';
 }
 
-// Render dynamic input or select for show_if equals condition
-function renderShowIfValueControl(parentId, currentValue) {
+// Render dynamic input or select for show_if condition
+function renderShowIfValueControl(parentId, showIfOrValue) {
   const valContainer = document.getElementById('prop-show-if-val-container');
   if (!valContainer) return;
   valContainer.innerHTML = '';
@@ -2114,7 +2202,119 @@ function renderShowIfValueControl(parentId, currentValue) {
     return;
   }
 
-  if (parentBlock.type === 'radio' && parentBlock.options && parentBlock.options.length > 0) {
+  const showIfObj = (showIfOrValue && typeof showIfOrValue === 'object' && !Array.isArray(showIfOrValue))
+    ? showIfOrValue
+    : { equals: showIfOrValue };
+  const currentValue = showIfObj.equals;
+
+  const isNumericParent = parentBlock.type === 'calc' || (parentBlock.type === 'input' && parentBlock.input_type === 'number');
+
+  if (isNumericParent) {
+    const currentOp = showIfObj.operator || 'eq';
+    const opSelect = document.createElement('select');
+    opSelect.id = 'prop-show-if-operator';
+    opSelect.className = 'form-input';
+    opSelect.style.height = '28px';
+    opSelect.style.fontSize = '11.5px';
+    opSelect.style.marginBottom = '6px';
+
+    const ops = [
+      { value: 'eq', label: 'Равно (=)' },
+      { value: 'gt', label: 'Больше (>)' },
+      { value: 'lt', label: 'Меньше (<)' },
+      { value: 'gte', label: 'Больше или равно (>=)' },
+      { value: 'lte', label: 'Меньше или равно (<=)' },
+      { value: 'range', label: 'Диапазон (от X до Y)' }
+    ];
+    ops.forEach(o => {
+      const optEl = document.createElement('option');
+      optEl.value = o.value;
+      optEl.textContent = o.label;
+      if (o.value === currentOp) optEl.selected = true;
+      opSelect.appendChild(optEl);
+    });
+
+    const inputsWrap = document.createElement('div');
+    inputsWrap.id = 'prop-show-if-num-inputs';
+
+    const renderNumInputs = (op) => {
+      inputsWrap.innerHTML = '';
+      const curShowIf = selectedBlockId && templateBlocksMap[selectedBlockId]?.show_if;
+      if (op === 'range') {
+        const row = document.createElement('div');
+        row.style.display = 'grid';
+        row.style.gridTemplateColumns = '1fr 1fr';
+        row.style.gap = '6px';
+
+        const minInput = document.createElement('input');
+        minInput.type = 'number';
+        minInput.step = 'any';
+        minInput.id = 'prop-show-if-min';
+        minInput.className = 'form-input';
+        minInput.placeholder = 'От X';
+        minInput.value = curShowIf?.min ?? showIfObj.min ?? '';
+        minInput.addEventListener('input', (e) => {
+          if (selectedBlockId && templateBlocksMap[selectedBlockId]?.show_if) {
+            const v = e.target.value;
+            templateBlocksMap[selectedBlockId].show_if.min = v === '' ? null : parseFloat(v);
+            updateLivePreview();
+          }
+        });
+
+        const maxInput = document.createElement('input');
+        maxInput.type = 'number';
+        maxInput.step = 'any';
+        maxInput.id = 'prop-show-if-max';
+        maxInput.className = 'form-input';
+        maxInput.placeholder = 'До Y';
+        maxInput.value = curShowIf?.max ?? showIfObj.max ?? '';
+        maxInput.addEventListener('input', (e) => {
+          if (selectedBlockId && templateBlocksMap[selectedBlockId]?.show_if) {
+            const v = e.target.value;
+            templateBlocksMap[selectedBlockId].show_if.max = v === '' ? null : parseFloat(v);
+            updateLivePreview();
+          }
+        });
+
+        row.appendChild(minInput);
+        row.appendChild(maxInput);
+        inputsWrap.appendChild(row);
+      } else {
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.id = 'prop-show-if-equals';
+        input.className = 'form-input';
+        input.value = curShowIf?.equals ?? currentValue ?? '';
+        input.placeholder = 'Числовое значение';
+        input.autocomplete = 'off';
+        input.addEventListener('input', (e) => {
+          if (selectedBlockId && templateBlocksMap[selectedBlockId]?.show_if) {
+            templateBlocksMap[selectedBlockId].show_if.equals = e.target.value;
+            updateLivePreview();
+          }
+        });
+        inputsWrap.appendChild(input);
+      }
+    };
+
+    opSelect.addEventListener('change', (e) => {
+      if (selectedBlockId && templateBlocksMap[selectedBlockId]?.show_if) {
+        const si = templateBlocksMap[selectedBlockId].show_if;
+        si.operator = e.target.value;
+        if (e.target.value !== 'range') {
+          delete si.min;
+          delete si.max;
+        }
+        renderNumInputs(e.target.value);
+        updateLivePreview();
+      }
+    });
+
+    valContainer.appendChild(opSelect);
+    valContainer.appendChild(inputsWrap);
+    renderNumInputs(currentOp);
+  } else if (parentBlock.type === 'radio' && parentBlock.options && parentBlock.options.length > 0) {
     const select = document.createElement('select');
     select.id = 'prop-show-if-equals';
     select.className = 'form-input';
@@ -2417,27 +2617,337 @@ function updateCalcHelperBox(block) {
   }
 }
 
-// Auto-Save Management (Debounced 500ms)
+// Auto-Save Management (on template switch, minimize/hide, or manual save) & Undo/Redo History Stack
 let autoSaveTimer = null;
+let hasUnsavedChanges = false;
 let isLoadingTemplate = false;
+
+const EDITOR_HISTORY_LIMIT = 80;
+let editorUndoStack = [];
+let editorRedoStack = [];
+let editorLastSnapshotStr = '';
+let editorHistoryTimer = null;
+let isRestoringHistory = false;
+
+function getCanvasCaretOffset() {
+  const canvas = document.getElementById('editor-canvas');
+  if (!canvas) return -1;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return -1;
+  const range = sel.getRangeAt(0);
+  if (!canvas.contains(range.startContainer)) return -1;
+
+  let offset = 0;
+  let found = false;
+  function walk(node) {
+    if (found) return;
+    if (node === range.startContainer) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        offset += range.startOffset;
+      } else {
+        for (let i = 0; i < range.startOffset && i < node.childNodes.length; i++) {
+          countNode(node.childNodes[i]);
+        }
+      }
+      found = true;
+      return;
+    }
+    if (node.nodeType === Node.TEXT_NODE) {
+      offset += node.nodeValue.length;
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.classList && node.classList.contains('editor-pill')) {
+        offset += 1;
+        return;
+      }
+      if (node.tagName === 'BR') {
+        offset += 1;
+        return;
+      }
+      for (const child of node.childNodes) {
+        walk(child);
+        if (found) return;
+      }
+    }
+  }
+  function countNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      offset += node.nodeValue.length;
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if ((node.classList && node.classList.contains('editor-pill')) || node.tagName === 'BR') {
+        offset += 1;
+      } else {
+        for (const child of node.childNodes) countNode(child);
+      }
+    }
+  }
+  walk(canvas);
+  return found ? offset : -1;
+}
+
+function setCanvasCaretOffset(targetOffset) {
+  const canvas = document.getElementById('editor-canvas');
+  if (!canvas || targetOffset < 0) return;
+
+  let remaining = targetOffset;
+  let placed = false;
+  const sel = window.getSelection();
+  const range = document.createRange();
+
+  function walk(node) {
+    if (placed) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const len = node.nodeValue.length;
+      if (remaining <= len) {
+        range.setStart(node, remaining);
+        range.collapse(true);
+        placed = true;
+        return;
+      }
+      remaining -= len;
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.classList && node.classList.contains('editor-pill')) {
+        if (remaining === 0) {
+          range.setStartBefore(node);
+          range.collapse(true);
+          placed = true;
+          return;
+        }
+        remaining -= 1;
+        if (remaining === 0) {
+          range.setStartAfter(node);
+          range.collapse(true);
+          placed = true;
+          return;
+        }
+        return;
+      }
+      if (node.tagName === 'BR') {
+        if (remaining === 0) {
+          range.setStartBefore(node);
+          range.collapse(true);
+          placed = true;
+          return;
+        }
+        remaining -= 1;
+        if (remaining === 0) {
+          range.setStartAfter(node);
+          range.collapse(true);
+          placed = true;
+          return;
+        }
+        return;
+      }
+      for (const child of node.childNodes) {
+        walk(child);
+        if (placed) return;
+      }
+    }
+  }
+
+  canvas.focus();
+  walk(canvas);
+  if (!placed) {
+    range.selectNodeContents(canvas);
+    range.collapse(false);
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+  savedRange = range.cloneRange();
+}
+
+function captureEditorSnapshot() {
+  const title = document.getElementById('tpl-title-input')?.value || '';
+  const trigger = document.getElementById('tpl-trigger-input')?.value || '';
+  const trigger_key = document.getElementById('tpl-trigger-key-select')?.value || 'space';
+  const folder_id = document.getElementById('tpl-folder-select')?.value || '';
+  const blocks = serializeEditorToBlocks();
+  const canvas = document.getElementById('editor-canvas');
+  const wasCanvasFocused = Boolean(canvas && (document.activeElement === canvas || canvas.contains(document.activeElement)));
+  const caretOffset = wasCanvasFocused ? getCanvasCaretOffset() : -1;
+  return {
+    title,
+    trigger,
+    trigger_key,
+    folder_id,
+    blocks,
+    selectedBlockId,
+    caretOffset,
+    wasCanvasFocused
+  };
+}
+
+function updateHistoryButtons() {
+  const undoBtn = document.getElementById('btn-editor-undo');
+  const redoBtn = document.getElementById('btn-editor-redo');
+  if (undoBtn) undoBtn.disabled = editorUndoStack.length === 0;
+  if (redoBtn) redoBtn.disabled = editorRedoStack.length === 0;
+}
+
+function resetEditorHistory() {
+  if (editorHistoryTimer) {
+    clearTimeout(editorHistoryTimer);
+    editorHistoryTimer = null;
+  }
+  editorUndoStack = [];
+  editorRedoStack = [];
+  editorLastSnapshotStr = JSON.stringify(captureEditorSnapshot());
+  updateHistoryButtons();
+}
+
+function commitEditorHistorySnapshot() {
+  if (isLoadingTemplate || isRestoringHistory || !selectedTemplateId) return;
+  const snap = captureEditorSnapshot();
+  const snapStr = JSON.stringify(snap);
+  // Compare semantic state (ignoring caret-only movement)
+  const prevObj = editorLastSnapshotStr ? JSON.parse(editorLastSnapshotStr) : null;
+  const isSameContent = prevObj &&
+    prevObj.title === snap.title &&
+    prevObj.trigger === snap.trigger &&
+    prevObj.trigger_key === snap.trigger_key &&
+    prevObj.folder_id === snap.folder_id &&
+    JSON.stringify(prevObj.blocks) === JSON.stringify(snap.blocks);
+  if (isSameContent) {
+    editorLastSnapshotStr = snapStr;
+    return;
+  }
+
+  if (editorLastSnapshotStr) {
+    editorUndoStack.push(editorLastSnapshotStr);
+    if (editorUndoStack.length > EDITOR_HISTORY_LIMIT) {
+      editorUndoStack.shift();
+    }
+  }
+  editorLastSnapshotStr = snapStr;
+  editorRedoStack = [];
+  updateHistoryButtons();
+}
+
+function recordEditorHistory(immediate = false) {
+  if (isLoadingTemplate || isRestoringHistory || !selectedTemplateId) return;
+  if (editorHistoryTimer) {
+    clearTimeout(editorHistoryTimer);
+    editorHistoryTimer = null;
+  }
+  if (immediate) {
+    commitEditorHistorySnapshot();
+  } else {
+    editorHistoryTimer = setTimeout(() => {
+      editorHistoryTimer = null;
+      commitEditorHistorySnapshot();
+    }, 250);
+  }
+}
+
+function applyEditorSnapshot(snapStr) {
+  if (!snapStr) return;
+  const snap = JSON.parse(snapStr);
+  isRestoringHistory = true;
+  try {
+    const titleEl = document.getElementById('tpl-title-input');
+    if (titleEl) titleEl.value = snap.title || '';
+    const trigEl = document.getElementById('tpl-trigger-input');
+    if (trigEl) {
+      trigEl.value = snap.trigger || '';
+      updateTriggerConflictWarning(snap.trigger || '');
+    }
+    const keyEl = document.getElementById('tpl-trigger-key-select');
+    if (keyEl) keyEl.value = snap.trigger_key || 'space';
+    const folderEl = document.getElementById('tpl-folder-select');
+    if (folderEl) folderEl.value = snap.folder_id || '';
+
+    renderCanvasFromBlocks(snap.blocks || []);
+
+    if (snap.selectedBlockId && templateBlocksMap[snap.selectedBlockId]) {
+      selectPill(snap.selectedBlockId);
+    } else {
+      closeTagInspector();
+    }
+
+    if (snap.wasCanvasFocused && snap.caretOffset >= 0) {
+      setCanvasCaretOffset(snap.caretOffset);
+    }
+
+    updateEditorCharCount();
+    renderIcons();
+    scheduleAutoSave();
+    updateLivePreview();
+  } finally {
+    isRestoringHistory = false;
+  }
+}
+
+function undoTemplateEdit() {
+  if (editorHistoryTimer) {
+    clearTimeout(editorHistoryTimer);
+    editorHistoryTimer = null;
+    commitEditorHistorySnapshot();
+  }
+  if (editorUndoStack.length === 0) return;
+  const prevStr = editorUndoStack.pop();
+  if (editorLastSnapshotStr) {
+    editorRedoStack.push(editorLastSnapshotStr);
+  }
+  editorLastSnapshotStr = prevStr;
+  applyEditorSnapshot(prevStr);
+  updateHistoryButtons();
+}
+
+function redoTemplateEdit() {
+  if (editorRedoStack.length === 0) return;
+  const nextStr = editorRedoStack.pop();
+  if (editorLastSnapshotStr) {
+    editorUndoStack.push(editorLastSnapshotStr);
+  }
+  editorLastSnapshotStr = nextStr;
+  applyEditorSnapshot(nextStr);
+  updateHistoryButtons();
+}
+
+function renderCanvasFromBlocks(blocks) {
+  templateBlocksMap = {};
+  (blocks || []).forEach(b => {
+    const isConditionalSnippet = b.type === 'text' && ((b.show_if && b.show_if.field_id) || b.label);
+    if (b.type !== 'text' || isConditionalSnippet) {
+      templateBlocksMap[b.id] = JSON.parse(JSON.stringify(b));
+    }
+  });
+
+  const canvas = document.getElementById('editor-canvas');
+  if (!canvas) return;
+  canvas.innerHTML = '';
+
+  (blocks || []).forEach(b => {
+    const isConditionalSnippet = b.type === 'text' && ((b.show_if && b.show_if.field_id) || b.label);
+    if (b.type === 'text' && !isConditionalSnippet) {
+      const content = b.content || '';
+      const parts = content.split(/(\{([a-zA-Z0-9_]+)\})/g);
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part) continue;
+        if (part.startsWith('{') && part.endsWith('}')) {
+          const varId = part.slice(1, -1);
+          if (templateBlocksMap[varId]) {
+            canvas.appendChild(createPillElement(templateBlocksMap[varId]));
+            continue;
+          }
+        }
+        canvas.appendChild(document.createTextNode(part));
+      }
+    } else {
+      canvas.appendChild(createPillElement(b));
+    }
+  });
+}
 
 function scheduleAutoSave() {
   if (isLoadingTemplate || !selectedTemplateId || !currentTemplate) return;
+  hasUnsavedChanges = true;
 
   const statusEl = document.getElementById('autosave-status');
   if (statusEl) {
-    statusEl.textContent = 'Есть изменения...';
+    statusEl.textContent = 'Есть изменения';
     statusEl.style.color = 'var(--text-muted)';
   }
-
-  if (autoSaveTimer) {
-    clearTimeout(autoSaveTimer);
-  }
-
-  autoSaveTimer = setTimeout(async () => {
-    autoSaveTimer = null;
-    await performSave(false);
-  }, 500);
 }
 
 async function performSave(isManual = false) {
@@ -2479,6 +2989,7 @@ async function performSave(isManual = false) {
   if (window.pywebview && window.pywebview.api) {
     try {
       const saved = await window.pywebview.api.save_template(payload);
+      hasUnsavedChanges = false;
       currentTemplate = saved;
       const breadcrumbEl = document.getElementById('tpl-breadcrumb-id');
       if (breadcrumbEl) breadcrumbEl.innerText = saved.file_name || saved.id;
@@ -2514,9 +3025,10 @@ async function performSave(isManual = false) {
 
 // Select Template and load into Visual Editor
 async function selectTemplate(templateId) {
-  if (autoSaveTimer) {
+  if (hasUnsavedChanges) {
     await performSave(false);
   }
+  hasUnsavedChanges = false;
   isLoadingTemplate = true;
   selectedTemplateId = templateId;
   const template = templates.find(t => t.id === templateId);
@@ -2565,7 +3077,8 @@ async function selectTemplate(templateId) {
   // Populate templateBlocksMap
   templateBlocksMap = {};
   (template.blocks || []).forEach(b => {
-    if (b.type !== 'text') {
+    const isConditionalSnippet = b.type === 'text' && ((b.show_if && b.show_if.field_id) || b.label);
+    if (b.type !== 'text' || isConditionalSnippet) {
       templateBlocksMap[b.id] = JSON.parse(JSON.stringify(b));
     }
   });
@@ -2576,7 +3089,8 @@ async function selectTemplate(templateId) {
 
   const blocks = template.blocks || [];
   blocks.forEach(b => {
-    if (b.type === 'text') {
+    const isConditionalSnippet = b.type === 'text' && ((b.show_if && b.show_if.field_id) || b.label);
+    if (b.type === 'text' && !isConditionalSnippet) {
       const content = b.content || '';
       // Check for {variable} placeholders matching our blocks
       const parts = content.split(/(\{([a-zA-Z0-9_]+)\})/g);
@@ -2603,6 +3117,7 @@ async function selectTemplate(templateId) {
   updateLivePreview();
   renderIcons();
   isLoadingTemplate = false;
+  resetEditorHistory();
 }
 
 // Manual Save via button or Ctrl+S
@@ -3174,6 +3689,13 @@ function submitCalcBuilder() {
 
   if (editingCalcBlockId && templateBlocksMap[editingCalcBlockId]) {
     newBlock.show_if = templateBlocksMap[editingCalcBlockId].show_if || null;
+    // Check for cyclic dependency before applying
+    const testMap = { ...templateBlocksMap, [id]: newBlock };
+    if (id !== editingCalcBlockId) delete testMap[editingCalcBlockId];
+    if (detectCycleInMap(testMap)) {
+      showToast('Нельзя сохранить: формула создаёт циклическую зависимость с условием блока', 'error');
+      return;
+    }
     if (id !== editingCalcBlockId) {
       delete templateBlocksMap[editingCalcBlockId];
       Object.values(templateBlocksMap).forEach(other => {
@@ -3717,14 +4239,24 @@ function initListeners() {
   document.getElementById('phrase-file-input')?.addEventListener('change', handlePhraseFileInputChange);
   document.getElementById('btn-submit-phrase-import')?.addEventListener('click', submitPhraseImport);
 
-  // Template metadata auto-save listeners
-  document.getElementById('tpl-title-input')?.addEventListener('input', scheduleAutoSave);
+  // Template metadata auto-save & history listeners
+  document.getElementById('tpl-title-input')?.addEventListener('input', () => {
+    scheduleAutoSave();
+    recordEditorHistory(false);
+  });
   document.getElementById('tpl-trigger-input')?.addEventListener('input', (e) => {
     updateTriggerConflictWarning(e.target.value);
     scheduleAutoSave();
+    recordEditorHistory(false);
   });
-  document.getElementById('tpl-trigger-key-select')?.addEventListener('change', scheduleAutoSave);
-  document.getElementById('tpl-folder-select')?.addEventListener('change', scheduleAutoSave);
+  document.getElementById('tpl-trigger-key-select')?.addEventListener('change', () => {
+    scheduleAutoSave();
+    recordEditorHistory(true);
+  });
+  document.getElementById('tpl-folder-select')?.addEventListener('change', () => {
+    scheduleAutoSave();
+    recordEditorHistory(true);
+  });
 
   // Template actions in header
   document.getElementById('btn-save-template')?.addEventListener('click', saveCurrentTemplate);
@@ -3840,6 +4372,26 @@ function initListeners() {
     e.preventDefault();
     e.stopPropagation();
     openScalesModal();
+  });
+
+  document.getElementById('btn-add-snippet')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    insertBlockIntoCanvas({
+      id: generateBlockId('snip'),
+      type: 'text',
+      label: 'Условный фрагмент',
+      content: 'Текст фрагмента',
+      show_if: null,
+      emit: true
+    });
+  });
+
+  document.getElementById('prop-snippet-content')?.addEventListener('input', (e) => {
+    if (selectedBlockId && templateBlocksMap[selectedBlockId] && templateBlocksMap[selectedBlockId].type === 'text') {
+      templateBlocksMap[selectedBlockId].content = e.target.value;
+      updateLivePreview();
+    }
   });
 
   // Calculator builder events
@@ -4020,10 +4572,19 @@ function initListeners() {
   const canvas = document.getElementById('editor-canvas');
   if (canvas) {
     canvas.addEventListener('mouseup', saveCaretRange);
-    canvas.addEventListener('keyup', (e) => {
+    canvas.addEventListener('keydown', (e) => {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Backspace' || e.code === 'Delete') {
+          if (editorHistoryTimer) {
+            clearTimeout(editorHistoryTimer);
+            editorHistoryTimer = null;
+            commitEditorHistorySnapshot();
+          }
+        }
+      }
+    });
+    canvas.addEventListener('keyup', () => {
       saveCaretRange();
-      updateEditorCharCount();
-      updateLivePreview();
     });
     canvas.addEventListener('input', () => {
       updateEditorCharCount();
@@ -4299,9 +4860,18 @@ function initListeners() {
     const pill = getPillElementById(selectedBlockId);
 
     if (parentId) {
-      b.show_if = { field_id: parentId, equals: '' };
+      if (wouldCreateCycle(templateBlocksMap, b.id, parentId)) {
+        showToast('Нельзя выбрать: это создаст циклическую зависимость', 'error');
+        e.target.value = b.show_if?.field_id || '';
+        return;
+      }
+      const parentBlock = templateBlocksMap[parentId];
+      const isNumParent = parentBlock && (parentBlock.type === 'calc' || (parentBlock.type === 'input' && parentBlock.input_type === 'number'));
+      b.show_if = isNumParent
+        ? { field_id: parentId, operator: 'gte', equals: '' }
+        : { field_id: parentId, equals: '' };
       document.getElementById('prop-show-if-val-group').style.display = 'block';
-      renderShowIfValueControl(parentId, '');
+      renderShowIfValueControl(parentId, b.show_if);
       if (pill && !pill.querySelector('.pill-cond')) {
         const condSpan = document.createElement('span');
         condSpan.className = 'pill-cond';
@@ -4395,7 +4965,14 @@ function initListeners() {
 
   document.getElementById('prop-calc-formula')?.addEventListener('input', (e) => {
     if (selectedBlockId && templateBlocksMap[selectedBlockId]) {
+      const prevFormula = templateBlocksMap[selectedBlockId].formula;
       templateBlocksMap[selectedBlockId].formula = e.target.value;
+      if (detectCycleInMap(templateBlocksMap)) {
+        templateBlocksMap[selectedBlockId].formula = prevFormula;
+        e.target.value = prevFormula || '';
+        showToast('Формула создаёт циклическую зависимость с условием блока', 'error');
+        return;
+      }
       updateLivePreview();
     }
   });
@@ -4642,22 +5219,51 @@ function initListeners() {
     }
   });
 
-  // Global keydown in window (Ctrl+S for save, Ctrl+B for sidebar, Ctrl+I for inspector, Escape for close/deselect)
+  document.getElementById('btn-editor-undo')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    undoTemplateEdit();
+  });
+  document.getElementById('btn-editor-redo')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    redoTemplateEdit();
+  });
+
+  // Global keydown in window (Ctrl+Z/Y for Undo/Redo, Ctrl+S for save, Ctrl+B for sidebar, Ctrl+I for inspector, Escape for close/deselect)
   window.addEventListener('keydown', (e) => {
     if (window.currentMode && window.currentMode !== 'main') return;
-    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'ы' || e.key === 'S' || e.key === 'Ы')) {
+    const isAltGr = e.getModifierState && e.getModifierState('AltGraph');
+    const modCtrl = (e.ctrlKey || e.metaKey) && !e.altKey && !isAltGr;
+    const openModalEl = document.querySelector('.modal-overlay.open');
+
+    const isTextInputFocused = document.activeElement &&
+      (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
+
+    if (modCtrl && e.code === 'KeyZ' && !openModalEl && selectedTemplateId && !isTextInputFocused) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        redoTemplateEdit();
+      } else {
+        undoTemplateEdit();
+      }
+      return;
+    }
+    if (modCtrl && e.code === 'KeyY' && !e.shiftKey && !openModalEl && selectedTemplateId && !isTextInputFocused) {
+      e.preventDefault();
+      redoTemplateEdit();
+      return;
+    }
+    if (modCtrl && (e.code === 'KeyS' || e.key === 's' || e.key === 'ы')) {
       e.preventDefault();
       saveCurrentTemplate();
-    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'и' || e.key === 'B' || e.key === 'И')) {
+    } else if (modCtrl && (e.code === 'KeyB' || e.key === 'b' || e.key === 'и')) {
       e.preventDefault();
       const sidebar = document.getElementById('app-sidebar');
       if (sidebar) setSidebarCollapsed(!sidebar.classList.contains('collapsed'));
-    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'i' || e.key === 'ш' || e.key === 'I' || e.key === 'Ш')) {
+    } else if (modCtrl && (e.code === 'KeyI' || e.key === 'i' || e.key === 'ш')) {
       e.preventDefault();
       const inspector = document.getElementById('editor-inspector-column');
       if (inspector) setInspectorCollapsed(!inspector.classList.contains('collapsed'));
-    } else if (e.key === 'Escape') {
-      const openModalEl = document.querySelector('.modal-overlay.open');
+    } else if (e.code === 'Escape' || e.key === 'Escape') {
       if (openModalEl) {
         openModalEl.classList.remove('open');
       } else if (selectedBlockId) {
@@ -4703,9 +5309,25 @@ window.loadMainData = loadData;
     if (window.runtime && window.runtime.EventsOn) {
       window.runtime.EventsOn('typeflow:folders_updated', handleFoldersUpdated);
       window.runtime.EventsOn('typeflow:templates_updated', handleTemplatesUpdated);
+      window.runtime.EventsOn('typeflow:flush_save', () => {
+        if (hasUnsavedChanges) performSave(false);
+      });
     }
     window.addEventListener('typeflow:folders_updated', (e) => handleFoldersUpdated(e.detail));
     window.addEventListener('typeflow:templates_updated', (e) => handleTemplatesUpdated(e.detail));
+    window.addEventListener('typeflow:flush_save', () => {
+      if (hasUnsavedChanges) performSave(false);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && hasUnsavedChanges) {
+        performSave(false);
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (hasUnsavedChanges) {
+        performSave(false);
+      }
+    });
   });
 
   // Fallback for direct browser preview

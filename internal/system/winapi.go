@@ -530,3 +530,39 @@ func SetWindowDarkBackground(hwnd uintptr) {
 		}
 	}
 }
+
+// CreateHiddenPopupWindow creates an initially hidden, frameless, dark-background Win32 window
+// so WebView2 can attach without flashing a visible white window on startup.
+func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, _ := syscall.UTF16PtrFromString("TypeFlowPopupWindowClass")
+	winTitle, _ := syscall.UTF16PtrFromString(title)
+
+	var hBrush uintptr
+	if procCreateSolidBrush.Find() == nil {
+		hBrush, _, _ = procCreateSolidBrush.Call(0x000C0A0A) // RGB(10, 10, 12)
+	}
+
+	wc := WNDCLASSEXW{
+		CbSize:        uint32(unsafe.Sizeof(WNDCLASSEXW{})),
+		LpfnWndProc:   procDefWindowProcW.Addr(),
+		HInstance:     hInst,
+		HbrBackground: hBrush,
+		LpszClassName: className,
+	}
+	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+
+	const wsExToolWindow = 0x00000080
+	exStyle := uintptr(WS_EX_TOPMOST | wsExToolWindow)
+	style := uintptr(WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS)
+
+	hwnd, _, _ := procCreateWindowExW.Call(
+		exStyle,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(winTitle)),
+		style,
+		0, 0, uintptr(w), uintptr(h),
+		0, 0, hInst, 0,
+	)
+	return hwnd
+}

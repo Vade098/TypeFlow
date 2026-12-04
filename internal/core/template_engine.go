@@ -132,6 +132,44 @@ func unicodeIsDigit(r rune) bool {
 	return r >= '0' && r <= '9'
 }
 
+// resolveNumericCandidate extracts a numeric value for fieldID from values,
+// preferring derived _raw and _num keys (used by calc and radio blocks).
+func resolveNumericCandidate(fieldID string, values map[string]any) (float64, bool) {
+	keys := []string{
+		fieldID + "_raw",
+		fieldID + "_num",
+		fieldID,
+		fieldID + "_label",
+		fieldID + "_selected",
+	}
+	for _, k := range keys {
+		v, ok := values[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch nv := v.(type) {
+		case float64:
+			if !math.IsNaN(nv) && !math.IsInf(nv, 0) {
+				return nv, true
+			}
+		case float32:
+			f := float64(nv)
+			if !math.IsNaN(f) && !math.IsInf(f, 0) {
+				return f, true
+			}
+		case int:
+			return float64(nv), true
+		case int64:
+			return float64(nv), true
+		default:
+			if f, ok := parseFlexibleFloat(fmt.Sprint(v)); ok {
+				return f, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // CheckCondition checks if a block's conditional visibility rule (show_if) is satisfied.
 func CheckCondition(block Block, values map[string]any) bool {
 	showIf := block.ShowIf
@@ -143,12 +181,75 @@ func CheckCondition(block Block, values map[string]any) bool {
 		return true
 	}
 
+	op := strings.ToLower(strings.TrimSpace(showIf.Operator))
+	switch op {
+	case "range":
+		num, ok := resolveNumericCandidate(fieldID, values)
+		if !ok {
+			return false
+		}
+		if showIf.Min == nil && showIf.Max == nil {
+			return false
+		}
+		minVal := -math.MaxFloat64
+		maxVal := math.MaxFloat64
+		if showIf.Min != nil {
+			minVal = *showIf.Min
+		}
+		if showIf.Max != nil {
+			maxVal = *showIf.Max
+		}
+		if minVal > maxVal {
+			minVal, maxVal = maxVal, minVal
+		}
+		return num >= minVal && num <= maxVal
+
+	case "eq", "gt", "lt", "gte", "lte":
+		num, ok := resolveNumericCandidate(fieldID, values)
+		if !ok {
+			return false
+		}
+		var target float64
+		var hasTarget bool
+		if showIf.Equals != nil {
+			target, hasTarget = parseFlexibleFloat(fmt.Sprint(showIf.Equals))
+		} else if showIf.Min != nil {
+			target = *showIf.Min
+			hasTarget = true
+		}
+		if !hasTarget {
+			return false
+		}
+		switch op {
+		case "eq":
+			return math.Abs(num-target) < 1e-9
+		case "gt":
+			return num > target
+		case "lt":
+			return num < target
+		case "gte":
+			return num >= target
+		case "lte":
+			return num <= target
+		}
+	}
+
 	actual, exists := values[fieldID]
-	if !exists {
+	_, hasRaw := values[fieldID+"_raw"]
+	if !exists && !hasRaw {
 		return false
 	}
 
-	candidates := []any{actual}
+	var candidates []any
+	if exists {
+		candidates = append(candidates, actual)
+	}
+	if rawVal, ok := values[fieldID+"_raw"]; ok && rawVal != nil {
+		candidates = append(candidates, rawVal)
+	}
+	if numVal, ok := values[fieldID+"_num"]; ok && numVal != nil {
+		candidates = append(candidates, numVal)
+	}
 	if labelVal, ok := values[fieldID+"_label"]; ok && labelVal != nil && labelVal != actual {
 		candidates = append(candidates, labelVal)
 	}
@@ -589,6 +690,209 @@ func setHiddenDerivedDefaults(b Block, ctx map[string]any) {
 	}
 }
 
+// buildBlockDependencies returns a map of blockID -> list of blockIDs it depends on
+// (via show_if or calc formula/preset variables that match existing block IDs).
+func buildBlockDependencies(blocks []Block) map[string][]string {
+	blockSet := make(map[string]bool, len(blocks))
+	for _, b := range blocks {
+		if b.ID != "" {
+			blockSet[b.ID] = true
+		}
+	}
+
+	deps := make(map[string][]string, len(blocks))
+	for _, b := range blocks {
+		if b.ID == "" {
+			continue
+		}
+		seen := make(map[string]bool)
+		addDep := func(depID string) {
+			if depID != "" && depID != b.ID && blockSet[depID] && !seen[depID] {
+				seen[depID] = true
+				deps[b.ID] = append(deps[b.ID], depID)
+			}
+		}
+
+		if b.ShowIf != nil && b.ShowIf.FieldID != "" {
+			addDep(b.ShowIf.FieldID)
+		}
+
+		if b.Type == "calc" {
+			preset := b.GetPreset()
+			if preset != "" {
+				if vars, ok := PresetVariables[preset]; ok {
+					for _, v := range vars {
+						addDep(v)
+					}
+				}
+			}
+			if b.Formula != "" {
+				for _, v := range ExtractFormulaVariables(b.Formula) {
+					base := strings.TrimSuffix(strings.TrimSuffix(v, "_raw"), "_num")
+					addDep(v)
+					addDep(base)
+				}
+			}
+		}
+	}
+	return deps
+}
+
+// DetectCyclicDependencies checks if the template blocks contain any dependency cycle
+// (e.g. a calc block depends on an input whose show_if depends on that calc block).
+func DetectCyclicDependencies(blocks []Block) (bool, []string) {
+	deps := buildBlockDependencies(blocks)
+	// state: 0 = unvisited, 1 = visiting, 2 = visited
+	state := make(map[string]int, len(blocks))
+	var path []string
+
+	var dfs func(id string) (bool, []string)
+	dfs = func(id string) (bool, []string) {
+		state[id] = 1
+		path = append(path, id)
+		for _, dep := range deps[id] {
+			if state[dep] == 1 {
+				// Extract cycle slice
+				for i, p := range path {
+					if p == dep {
+						cycle := make([]string, len(path[i:])+1)
+						copy(cycle, path[i:])
+						cycle[len(cycle)-1] = dep
+						return true, cycle
+					}
+				}
+				return true, []string{dep, id}
+			}
+			if state[dep] == 0 {
+				if found, cycle := dfs(dep); found {
+					return true, cycle
+				}
+			}
+		}
+		path = path[:len(path)-1]
+		state[id] = 2
+		return false, nil
+	}
+
+	for _, b := range blocks {
+		if b.ID != "" && state[b.ID] == 0 {
+			if found, cycle := dfs(b.ID); found {
+				return true, cycle
+			}
+		}
+	}
+	return false, nil
+}
+
+func evaluateNonCalcBlock(b Block, ctx map[string]any) {
+	if !CheckCondition(b, ctx) {
+		setHiddenDerivedDefaults(b, ctx)
+		return
+	}
+
+	switch b.Type {
+	case "date":
+		normFmt := NormalizeDateFormat(b.Format)
+		rawDate, hasDate := ctx[b.ID]
+		renderedDate := ""
+		if !hasDate || rawDate == nil || fmt.Sprint(rawDate) == "" {
+			renderedDate = time.Now().Format(normFmt)
+		} else {
+			renderedDate = fmt.Sprint(rawDate)
+		}
+
+		formattedVal := ""
+		if renderedDate != "" {
+			formattedVal = b.Prefix + renderedDate + b.Suffix
+		}
+		ctx[b.ID] = renderedDate
+		ctx[b.ID+"_formatted"] = formattedVal
+
+	case "input":
+		rawVal := ""
+		if v, ok := ctx[b.ID]; ok && v != nil {
+			rawVal = fmt.Sprint(v)
+		} else if b.Default != nil {
+			rawVal = fmt.Sprint(b.Default)
+		}
+		rawVal = strings.TrimRight(rawVal, "\r\n")
+		if b.AutoTimeFormat && rawVal != "" {
+			rawVal = FormatAutoTime(strings.TrimSpace(rawVal))
+		}
+
+		formattedVal := ""
+		if rawVal != "" {
+			formattedVal = b.Prefix + rawVal + b.Suffix
+		}
+		ctx[b.ID] = rawVal
+		ctx[b.ID+"_formatted"] = formattedVal
+
+	case "radio":
+		rawVal := ""
+		if v, ok := ctx[b.ID]; ok && v != nil {
+			rawVal = fmt.Sprint(v)
+		} else if b.Default != nil {
+			rawVal = fmt.Sprint(b.Default)
+		}
+
+		outputVal := ""
+		selectedLabel := ""
+		matched := false
+		for _, opt := range b.Options {
+			optLabel := opt.Label
+			optOut := opt.Output
+			if rawVal == optLabel || (optOut != "" && rawVal == optOut) {
+				outputVal = optOut
+				selectedLabel = optLabel
+				matched = true
+				break
+			}
+		}
+		if !matched && rawVal != "" {
+			outputVal = rawVal
+		}
+
+		formattedVal := ""
+		if outputVal != "" {
+			formattedVal = b.Prefix + outputVal + b.Suffix
+		}
+		ctx[b.ID] = outputVal
+		ctx[b.ID+"_formatted"] = formattedVal
+		if selectedLabel != "" {
+			ctx[b.ID+"_selected"] = selectedLabel
+			ctx[b.ID+"_label"] = selectedLabel
+		} else if rawVal != "" {
+			ctx[b.ID+"_selected"] = rawVal
+			ctx[b.ID+"_label"] = rawVal
+		}
+
+		if outputVal != "" {
+			ctx[b.ID+"_count"] = 1
+		} else {
+			ctx[b.ID+"_count"] = 0
+		}
+		if f, ok := parseFlexibleFloat(outputVal); ok {
+			ctx[b.ID+"_num"] = f
+		} else if f, ok := parseFlexibleFloat(selectedLabel); ok {
+			ctx[b.ID+"_num"] = f
+		} else {
+			ctx[b.ID+"_num"] = 0.0
+		}
+
+	case "matrix_checkbox", "matrix_radio":
+		matrixData := ctx[b.ID]
+		totalCount, rowsCount, sum, colCounts := computeMatrixMetrics(b, matrixData)
+		matrixText := RenderMatrixBlock(b, matrixData)
+		ctx[b.ID] = matrixText
+		ctx[b.ID+"_count"] = totalCount
+		ctx[b.ID+"_rows_count"] = rowsCount
+		ctx[b.ID+"_sum"] = sum
+		for i, cnt := range colCounts {
+			ctx[fmt.Sprintf("%s_col_%d_count", b.ID, i+1)] = cnt
+		}
+	}
+}
+
 // EvaluateTemplateContext computes formatted and derived variables for all template blocks.
 func EvaluateTemplateContext(blocks []Block, values map[string]any) map[string]any {
 	ctx := make(map[string]any, len(values))
@@ -596,149 +900,86 @@ func EvaluateTemplateContext(blocks []Block, values map[string]any) map[string]a
 		ctx[k] = v
 	}
 
-	var calcBlocks []Block
-
-	// Pass 1: evaluate all non-calc blocks and populate derived tag variables
-	for _, b := range blocks {
-		if b.Type == "calc" {
-			calcBlocks = append(calcBlocks, b)
-			continue
-		}
-
-		if !CheckCondition(b, ctx) {
-			setHiddenDerivedDefaults(b, ctx)
-			continue
-		}
-
-		switch b.Type {
-		case "date":
-			normFmt := NormalizeDateFormat(b.Format)
-			rawDate, hasDate := ctx[b.ID]
-			renderedDate := ""
-			if !hasDate || rawDate == nil || fmt.Sprint(rawDate) == "" {
-				renderedDate = time.Now().Format(normFmt)
-			} else {
-				renderedDate = fmt.Sprint(rawDate)
-			}
-
-			formattedVal := ""
-			if renderedDate != "" {
-				formattedVal = b.Prefix + renderedDate + b.Suffix
-			}
-			ctx[b.ID] = renderedDate
-			ctx[b.ID+"_formatted"] = formattedVal
-
-		case "input":
-			rawVal := ""
-			if v, ok := ctx[b.ID]; ok && v != nil {
-				rawVal = fmt.Sprint(v)
-			} else if b.Default != nil {
-				rawVal = fmt.Sprint(b.Default)
-			}
-			rawVal = strings.TrimRight(rawVal, "\r\n")
-			if b.AutoTimeFormat && rawVal != "" {
-				rawVal = FormatAutoTime(strings.TrimSpace(rawVal))
-			}
-
-			formattedVal := ""
-			if rawVal != "" {
-				formattedVal = b.Prefix + rawVal + b.Suffix
-			}
-			ctx[b.ID] = rawVal
-			ctx[b.ID+"_formatted"] = formattedVal
-
-		case "radio":
-			rawVal := ""
-			if v, ok := ctx[b.ID]; ok && v != nil {
-				rawVal = fmt.Sprint(v)
-			} else if b.Default != nil {
-				rawVal = fmt.Sprint(b.Default)
-			}
-
-			outputVal := ""
-			selectedLabel := ""
-			matched := false
-			for _, opt := range b.Options {
-				optLabel := opt.Label
-				optOut := opt.Output
-				if rawVal == optLabel || (optOut != "" && rawVal == optOut) {
-					outputVal = optOut
-					selectedLabel = optLabel
-					matched = true
-					break
-				}
-			}
-			if !matched && rawVal != "" {
-				outputVal = rawVal
-			}
-
-			formattedVal := ""
-			if outputVal != "" {
-				formattedVal = b.Prefix + outputVal + b.Suffix
-			}
-			ctx[b.ID] = outputVal
-			ctx[b.ID+"_formatted"] = formattedVal
-			if selectedLabel != "" {
-				ctx[b.ID+"_selected"] = selectedLabel
-				ctx[b.ID+"_label"] = selectedLabel
-			} else if rawVal != "" {
-				ctx[b.ID+"_selected"] = rawVal
-				ctx[b.ID+"_label"] = rawVal
-			}
-
-			if outputVal != "" {
-				ctx[b.ID+"_count"] = 1
-			} else {
-				ctx[b.ID+"_count"] = 0
-			}
-			if f, ok := parseFlexibleFloat(outputVal); ok {
-				ctx[b.ID+"_num"] = f
-			} else if f, ok := parseFlexibleFloat(selectedLabel); ok {
-				ctx[b.ID+"_num"] = f
-			} else {
-				ctx[b.ID+"_num"] = 0.0
-			}
-
-		case "matrix_checkbox", "matrix_radio":
-			matrixData := ctx[b.ID]
-			totalCount, rowsCount, sum, colCounts := computeMatrixMetrics(b, matrixData)
-			matrixText := RenderMatrixBlock(b, matrixData)
-			ctx[b.ID] = matrixText
-			ctx[b.ID+"_count"] = totalCount
-			ctx[b.ID+"_rows_count"] = rowsCount
-			ctx[b.ID+"_sum"] = sum
-			for i, cnt := range colCounts {
-				ctx[fmt.Sprintf("%s_col_%d_count", b.ID, i+1)] = cnt
-			}
-		}
+	if len(blocks) == 0 {
+		return ctx
 	}
 
-	// Pass 2: evaluate calc blocks (multiple passes allow calc-to-calc references in any order)
-	if len(calcBlocks) > 0 {
-		resolved := make([]bool, len(calcBlocks))
-		for pass := 0; pass < len(calcBlocks); pass++ {
-			progressed := false
-			allResolved := true
-			for i, b := range calcBlocks {
-				if resolved[i] {
-					continue
+	deps := buildBlockDependencies(blocks)
+	resolved := make([]bool, len(blocks))
+	resolvedByID := make(map[string]bool, len(blocks))
+
+	// Bounded multi-pass evaluation: resolves non-calc -> calc -> dependent non-calc/text
+	// in topological order without ever risking an infinite loop on cyclic templates.
+	maxPasses := len(blocks) + 1
+	for pass := 0; pass < maxPasses; pass++ {
+		progressed := false
+		allResolved := true
+
+		for i, b := range blocks {
+			if resolved[i] {
+				continue
+			}
+
+			// Wait until all parent/formula dependencies are resolved
+			depsReady := true
+			if b.ID != "" {
+				for _, depID := range deps[b.ID] {
+					if !resolvedByID[depID] {
+						depsReady = false
+						break
+					}
 				}
+			}
+			if !depsReady {
+				allResolved = false
+				continue
+			}
+
+			if b.Type == "calc" {
 				if !CheckCondition(b, ctx) {
 					setHiddenDerivedDefaults(b, ctx)
 					resolved[i] = true
+					if b.ID != "" {
+						resolvedByID[b.ID] = true
+					}
 					progressed = true
-					continue
-				}
-				if err := evaluateCalcBlock(b, ctx); err == nil {
+				} else if err := evaluateCalcBlock(b, ctx); err == nil {
 					resolved[i] = true
+					if b.ID != "" {
+						resolvedByID[b.ID] = true
+					}
 					progressed = true
 				} else {
 					allResolved = false
 				}
+			} else {
+				evaluateNonCalcBlock(b, ctx)
+				resolved[i] = true
+				if b.ID != "" {
+					resolvedByID[b.ID] = true
+				}
+				progressed = true
 			}
-			if allResolved || !progressed {
-				break
+		}
+
+		if allResolved || !progressed {
+			break
+		}
+	}
+
+	// Fallback for any remaining unresolved blocks (e.g., broken/cyclic dependencies or div-by-zero)
+	for i, b := range blocks {
+		if resolved[i] {
+			continue
+		}
+		if b.Type == "calc" {
+			if !CheckCondition(b, ctx) {
+				setHiddenDerivedDefaults(b, ctx)
+			} else {
+				_ = evaluateCalcBlock(b, ctx)
 			}
+		} else {
+			evaluateNonCalcBlock(b, ctx)
 		}
 	}
 

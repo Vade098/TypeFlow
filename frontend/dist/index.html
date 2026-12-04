@@ -214,10 +214,20 @@
               <span class="btn-icon-slot" data-icon="barChart"></span>
               <span>+ Шкалы</span>
             </button>
+            <button id="btn-add-snippet" class="btn-insert-pill" data-type="text" title="Условный текстовый фрагмент (сниппет), вставляемый при выполнении условия">
+              <span class="pill-dot"></span>
+              <span class="btn-icon-slot" data-icon="fileText"></span>
+              <span>+ Сниппет</span>
+            </button>
           </div>
 
           <!-- Text Formatting & Symbols Toolbar -->
           <div class="editor-text-toolbar" id="editor-text-toolbar">
+            <div class="toolbar-group" title="История изменений (Undo / Redo)">
+              <button type="button" id="btn-editor-undo" class="btn-toolbar-fmt" title="Отменить (Ctrl+Z)" disabled>↶</button>
+              <button type="button" id="btn-editor-redo" class="btn-toolbar-fmt" title="Повторить (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷</button>
+            </div>
+            <div class="toolbar-divider"></div>
             <div class="toolbar-group" title="Изменить регистр выделенного текста">
               <button type="button" class="btn-toolbar-fmt" data-case="upper" title="ВСЕ ПРОПИСНЫЕ">АА</button>
               <button type="button" class="btn-toolbar-fmt" data-case="lower" title="все строчные">аа</button>
@@ -393,6 +403,15 @@
                   <div id="prop-show-if-val-group" class="form-group" style="display: none; margin-bottom: 0;">
                     <label class="form-label" style="font-size: 11px;">Ответ для отображения:</label>
                     <div id="prop-show-if-val-container"></div>
+                  </div>
+                </div>
+
+                <!-- 0. Conditional Text Snippet Specific -->
+                <div id="inspector-snippet-settings" class="inspector-section" style="display: none;">
+                  <div class="inspector-section-title">Текст фрагмента (сниппет)</div>
+                  <div class="form-group" style="margin-bottom: 4px;">
+                    <label class="form-label" style="font-size: 11px;">Вставляемый текст (поддерживает {переменные}):</label>
+                    <textarea id="prop-snippet-content" class="form-input" rows="4" style="font-size: 12px; resize: vertical; min-height: 70px;" placeholder="Текст, который автоматически вставится в протокол при выполнении условия..."></textarea>
                   </div>
                 </div>
 

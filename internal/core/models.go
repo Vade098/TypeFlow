@@ -24,9 +24,12 @@ type Option struct {
 
 // ShowIf defines conditional visibility for a block.
 type ShowIf struct {
-	FieldID  string `json:"field_id,omitempty"`
-	Equals   any    `json:"equals,omitempty"`
-	Visgroup string `json:"visgroup,omitempty"`
+	FieldID  string   `json:"field_id,omitempty"`
+	Operator string   `json:"operator,omitempty"` // "", "eq", "gt", "lt", "gte", "lte", "range"
+	Equals   any      `json:"equals,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	Visgroup string   `json:"visgroup,omitempty"`
 }
 
 // Block represents a single input or display component inside a Template.

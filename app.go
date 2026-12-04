@@ -50,7 +50,7 @@ func NewWailsApp() *WailsApp {
 	app := &WailsApp{
 		systemApp:     sysApp,
 		storage:       storage,
-		isMainVisible: true,
+		isMainVisible: false,
 	}
 	app.popup = NewPopupWindow(assets, app)
 
@@ -108,20 +108,26 @@ func (a *WailsApp) startup(ctx context.Context) {
 			_, _ = a.storage.CreateDailyBackup(false)
 		}
 	}()
-
-	// Show main window on initial launch
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		a.SwitchMode("main", nil)
-	}()
+	// Silent start: main window stays hidden in tray until user opens it.
 }
 
 func (a *WailsApp) domReady(ctx context.Context) {
-	// DOM is loaded in WebView2
+	// Pre-configure main window geometry in background while hidden so first open has zero flicker
+	settings, _ := a.storage.LoadSettings()
+	w := 1366
+	h := 768
+	if settings.WindowMainGeometry != nil && settings.WindowMainGeometry.Width >= 400 {
+		w = settings.WindowMainGeometry.Width
+		h = settings.WindowMainGeometry.Height
+	}
+	runtime.WindowSetAlwaysOnTop(ctx, false)
+	runtime.WindowSetSize(ctx, w, h)
+	runtime.WindowCenter(ctx)
 }
 
 func (a *WailsApp) beforeClose(ctx context.Context) (prevent bool) {
 	if !a.isQuitting.Load() {
+		a.emitEvent("typeflow:flush_save", nil)
 		a.mu.Lock()
 		a.isMainVisible = false
 		a.currentMode = ""
@@ -242,6 +248,7 @@ func (a *WailsApp) SwitchMode(mode string, data any) {
 
 // HideWindow hides the main window.
 func (a *WailsApp) HideWindow() bool {
+	a.emitEvent("typeflow:flush_save", nil)
 	a.mu.Lock()
 	a.isMainVisible = false
 	a.currentMode = ""

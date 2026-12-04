@@ -399,7 +399,7 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam uintptr, lParam uintptr) uintp
 
 		if tray != nil {
 			switch lParam {
-			case WM_LBUTTONDBLCLK:
+			case WM_LBUTTONUP, WM_LBUTTONDBLCLK:
 				tray.Menu.Trigger(CMD_OPEN)
 			case WM_RBUTTONUP:
 				tray.showContextMenu(hwnd)

@@ -2,7 +2,10 @@ export namespace core {
 	
 	export class ShowIf {
 	    field_id?: string;
+	    operator?: string;
 	    equals?: any;
+	    min?: number;
+	    max?: number;
 	    visgroup?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -12,7 +15,10 @@ export namespace core {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.field_id = source["field_id"];
+	        this.operator = source["operator"];
 	        this.equals = source["equals"];
+	        this.min = source["min"];
+	        this.max = source["max"];
 	        this.visgroup = source["visgroup"];
 	    }
 	}
