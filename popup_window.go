@@ -23,7 +23,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 	"typeflow/internal/core"
 	"typeflow/internal/system"
 )
@@ -31,22 +31,52 @@ import (
 var (
 	globalPopupWindow *PopupWindow
 	oldPopupWndProc   uintptr
+
+	popupUser32               = syscall.NewLazyDLL("user32.dll")
+	popupKernel32             = syscall.NewLazyDLL("kernel32.dll")
+	popupOle32                = syscall.NewLazyDLL("ole32.dll")
+	procPopupCoInitializeEx   = popupOle32.NewProc("CoInitializeEx")
+	procPopupCoUninitialize   = popupOle32.NewProc("CoUninitialize")
+	procPopupGetMessageW      = popupUser32.NewProc("GetMessageW")
+	procPopupTranslateMessage = popupUser32.NewProc("TranslateMessage")
+	procPopupDispatchMessageW = popupUser32.NewProc("DispatchMessageW")
+	procPopupPostThreadMsgW   = popupUser32.NewProc("PostThreadMessageW")
+	procPopupGetAncestor      = popupUser32.NewProc("GetAncestor")
+	procPopupIsDialogMessageW = popupUser32.NewProc("IsDialogMessageW")
+	procPopupGetCurrentTid    = popupKernel32.NewProc("GetCurrentThreadId")
+)
+
+const (
+	popupWMApp  = 0x8000
+	popupWMQuit = 0x0012
+	popupGARoot = 2
 )
 
 func popupSubclassWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
-	if msg == 0x0010 { // WM_CLOSE
+	switch msg {
+	case 0x0010: // WM_CLOSE
 		if globalPopupWindow != nil {
 			globalPopupWindow.Hide()
 			return 0
 		}
-	}
-	if msg == 0x0083 { // WM_NCCALCSIZE
+	case 0x0083: // WM_NCCALCSIZE
 		if wp == 1 {
 			return 0
 		}
-	}
-	if msg == 0x0014 { // WM_ERASEBKGND
+	case 0x0014: // WM_ERASEBKGND
 		return 1
+	case 0x0005: // WM_SIZE
+		if globalPopupWindow != nil && globalPopupWindow.chromium != nil {
+			globalPopupWindow.chromium.Resize()
+		}
+	case 0x0003, 0x0216: // WM_MOVE, WM_MOVING
+		if globalPopupWindow != nil && globalPopupWindow.chromium != nil {
+			_ = globalPopupWindow.chromium.NotifyParentWindowPositionChanged()
+		}
+	case 0x0006: // WM_ACTIVATE
+		if wp != 0 && globalPopupWindow != nil && globalPopupWindow.chromium != nil {
+			globalPopupWindow.chromium.Focus()
+		}
 	}
 	return system.CallWindowProc(oldPopupWndProc, hwnd, msg, wp, lp)
 }
@@ -59,7 +89,10 @@ type PopupWindow struct {
 	server     *http.Server
 	port       int
 	baseURL    string
-	wv         webview2.WebView
+	chromium   *edge.Chromium
+	mainThread uint32
+	dispatchMu sync.Mutex
+	dispatchQ  []func()
 	hwnd       uintptr
 	readyChan  chan struct{}
 	mu         sync.Mutex
@@ -140,11 +173,10 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 	// 2. Window Dragging
 	mux.HandleFunc("/api/window/drag", popup.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		popup.mu.Lock()
-		wv := popup.wv
 		hwnd := popup.hwnd
 		popup.mu.Unlock()
-		if wv != nil && hwnd != 0 {
-			wv.Dispatch(func() {
+		if hwnd != 0 && popup.isReady.Load() {
+			popup.Dispatch(func() {
 				system.DragWindow(hwnd)
 			})
 		}
@@ -181,67 +213,107 @@ func NewPopupWindow(assets embed.FS, app *WailsApp) *PopupWindow {
 	return popup
 }
 
+// Dispatch queues fn to run on the PopupWindow's dedicated UI thread.
+func (p *PopupWindow) Dispatch(fn func()) {
+	if fn == nil {
+		return
+	}
+	p.dispatchMu.Lock()
+	p.dispatchQ = append(p.dispatchQ, fn)
+	tid := p.mainThread
+	p.dispatchMu.Unlock()
+	if tid != 0 {
+		_, _, _ = procPopupPostThreadMsgW.Call(uintptr(tid), popupWMApp, 0, 0)
+	}
+}
+
+func (p *PopupWindow) runMessageLoop() {
+	var msg system.MSG
+	for {
+		ret, _, _ := procPopupGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(ret) <= 0 {
+			return
+		}
+		if msg.Message == popupWMApp {
+			p.dispatchMu.Lock()
+			q := append([]func(){}, p.dispatchQ...)
+			p.dispatchQ = nil
+			p.dispatchMu.Unlock()
+			for _, fn := range q {
+				fn()
+			}
+			continue
+		}
+		if msg.Message == popupWMQuit {
+			return
+		}
+		root, _, _ := procPopupGetAncestor.Call(msg.Hwnd, popupGARoot)
+		isDlg, _, _ := procPopupIsDialogMessageW.Call(root, uintptr(unsafe.Pointer(&msg)))
+		if isDlg != 0 {
+			continue
+		}
+		_, _, _ = procPopupTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		_, _, _ = procPopupDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+	}
+}
+
 // Start launches the WebView2 window in its own dedicated OS thread.
 func (p *PopupWindow) Start() {
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
+		// WebView2 requires STA COM initialization on its host UI thread.
+		hr, _, _ := procPopupCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED = 2
+		if hr == 0 || hr == 1 {
+			defer procPopupCoUninitialize.Call()
+		}
+
 		dataPath := filepath.Join(os.Getenv("APPDATA"), "TypeFlow", "webview_popup")
 		_ = os.MkdirAll(dataPath, 0755)
 
-		hiddenHwnd := system.CreateHiddenPopupWindow("TypeFlow", 820, 520)
+		tid, _, _ := procPopupGetCurrentTid.Call()
+		p.dispatchMu.Lock()
+		p.mainThread = uint32(tid)
+		p.dispatchMu.Unlock()
 
-		wv := webview2.NewWithOptions(webview2.WebViewOptions{
-			Window:    unsafe.Pointer(hiddenHwnd),
-			Debug:     false,
-			DataPath:  dataPath,
-			AutoFocus: true,
-			WindowOptions: webview2.WindowOptions{
-				Title:  "TypeFlow",
-				Width:  820,
-				Height: 520,
-				Center: true,
-			},
-		})
-		if wv == nil {
-			log.Printf("Failed to initialize popup WebView2")
+		hwnd := system.CreateHiddenPopupWindow("TypeFlow", 820, 520)
+		if hwnd == 0 {
+			log.Printf("Failed to create hidden popup window")
 			return
 		}
 
-		p.mu.Lock()
-		p.wv = wv
-		p.hwnd = uintptr(wv.Window())
-		hwnd := p.hwnd
-		p.mu.Unlock()
-
-		// Make window frameless and top-most (strip all titlebars, borders and frames)
-		style := system.GetWindowLongPtr(hwnd, system.GWL_STYLE)
-		style &^= (system.WS_CAPTION | system.WS_THICKFRAME | system.WS_BORDER | system.WS_DLGFRAME | system.WS_MINIMIZEBOX | system.WS_MAXIMIZEBOX | system.WS_SYSMENU)
-		style |= (system.WS_POPUP | system.WS_CLIPCHILDREN | system.WS_CLIPSIBLINGS)
-		system.SetWindowLongPtr(hwnd, system.GWL_STYLE, style)
-
-		exStyle := system.GetWindowLongPtr(hwnd, system.GWL_EXSTYLE)
-		exStyle |= system.WS_EX_TOPMOST
-		system.SetWindowLongPtr(hwnd, system.GWL_EXSTYLE, exStyle)
-
+		// Subclass window proc before embedding WebView2 so resize/close/erase are handled immediately
+		oldPopupWndProc = system.SetWindowLongPtr(hwnd, system.GWL_WNDPROC, syscall.NewCallback(popupSubclassWndProc))
 		system.EnableWindowDarkMode(hwnd)
 		system.SetWindowDarkBackground(hwnd)
 
-		// Subclass window proc to intercept WM_CLOSE so it never terminates the webview loop
-		oldPopupWndProc = system.SetWindowLongPtr(hwnd, system.GWL_WNDPROC, syscall.NewCallback(popupSubclassWndProc))
+		chromium := edge.NewChromium()
+		chromium.DataPath = dataPath
+		chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
+		if !chromium.Embed(hwnd) {
+			log.Printf("Failed to initialize popup WebView2")
+			return
+		}
+		if settings, err := chromium.GetSettings(); err == nil {
+			_ = settings.PutAreDefaultContextMenusEnabled(false)
+			_ = settings.PutAreDevToolsEnabled(false)
+		}
+		chromium.Resize()
 
-		// Initially hidden and off-screen until ShowMode is called
-		system.SetWindowPos(hwnd, system.HWND_TOPMOST, -32000, -32000, 820, 520, system.SWP_FRAMECHANGED|system.SWP_HIDEWINDOW|system.SWP_NOACTIVATE)
+		p.mu.Lock()
+		p.chromium = chromium
+		p.hwnd = hwnd
+		p.mu.Unlock()
 
 		// Navigate to embedded frontend on local HTTP server with per-session auth token
-		wv.Navigate(fmt.Sprintf("%s/index.html?popup=1&token=%s", p.baseURL, p.authToken))
+		chromium.Navigate(fmt.Sprintf("%s/index.html?popup=1&token=%s", p.baseURL, p.authToken))
 
 		p.isReady.Store(true)
 		close(p.readyChan)
 
 		// Run the Win32 message loop on this locked thread
-		wv.Run()
+		p.runMessageLoop()
 	}()
 }
 
@@ -264,11 +336,11 @@ func (p *PopupWindow) ShowMode(mode string, data any, targetHwnd uintptr) *strin
 	} else {
 		p.respChan = nil
 	}
-	wv := p.wv
+	chromium := p.chromium
 	hwnd := p.hwnd
 	p.mu.Unlock()
 
-	if wv == nil || hwnd == 0 {
+	if chromium == nil || hwnd == 0 {
 		return nil
 	}
 
@@ -292,6 +364,18 @@ func (p *PopupWindow) ShowMode(mode string, data any, targetHwnd uintptr) *strin
 			fList, _ := p.app.storage.LoadFolders()
 			data = fList
 		}
+
+	case "notice":
+		w = 1000
+		h = 500
+		if int(w) > workW-40 {
+			w = int32(workW - 40)
+		}
+		if int(h) > workH-40 {
+			h = int32(workH - 40)
+		}
+		x = (int32(workW) - w) / 2
+		y = (int32(workH) - h) / 2
 
 	case "trigger":
 		tw := int(float64(workW) * 0.42)
@@ -322,13 +406,17 @@ func (p *PopupWindow) ShowMode(mode string, data any, targetHwnd uintptr) *strin
 	dataBytes, _ := json.Marshal(data)
 	js := fmt.Sprintf("window.switchViewMode(%q, %s);", mode, string(dataBytes))
 
-	wv.Dispatch(func() {
+	p.Dispatch(func() {
 		system.EnableWindowDarkMode(hwnd)
 		system.RevealPopupWindow(hwnd)
 		system.SetWindowPos(hwnd, system.HWND_TOPMOST, x, y, w, h, system.SWP_FRAMECHANGED|system.SWP_SHOWWINDOW)
 		system.ShowWindow(hwnd, system.SW_SHOW)
+		_ = chromium.Show()
+		chromium.Resize()
+		_ = chromium.NotifyParentWindowPositionChanged()
 		system.SetForegroundWindow(hwnd)
-		wv.Eval(js)
+		chromium.Focus()
+		chromium.Eval(js)
 	})
 
 	if respChan != nil {
@@ -357,6 +445,11 @@ func (p *PopupWindow) ShowFolders(targetHwnd uintptr) {
 	p.ShowMode("folders", nil, targetHwnd)
 }
 
+// ShowNotice opens the diagnostic notice popup window.
+func (p *PopupWindow) ShowNotice(targetHwnd uintptr) {
+	p.ShowMode("notice", nil, targetHwnd)
+}
+
 // GetTargetHwnd returns the recorded HWND that had focus before popup opened.
 func (p *PopupWindow) GetTargetHwnd() uintptr {
 	p.mu.Lock()
@@ -367,24 +460,24 @@ func (p *PopupWindow) GetTargetHwnd() uintptr {
 // Emit dispatches a CustomEvent to window in the popup WebView2.
 func (p *PopupWindow) Emit(eventName string, data any) {
 	p.mu.Lock()
-	wv := p.wv
+	chromium := p.chromium
 	p.mu.Unlock()
-	if wv == nil {
+	if chromium == nil {
 		return
 	}
 	dataBytes, _ := json.Marshal(data)
 	js := fmt.Sprintf("window.dispatchEvent(new CustomEvent(%q, {detail: %s}));", eventName, string(dataBytes))
-	wv.Dispatch(func() {
-		wv.Eval(js)
+	p.Dispatch(func() {
+		chromium.Eval(js)
 	})
 }
 
 // hideAndRestoreFocus hides the popup window synchronously on the WebView2 UI thread
 // and restores foreground focus to targetHwnd before returning.
-func (p *PopupWindow) hideAndRestoreFocus(wv webview2.WebView, hwnd, target uintptr) {
-	if wv != nil && hwnd != 0 {
+func (p *PopupWindow) hideAndRestoreFocus(chromium *edge.Chromium, hwnd, target uintptr) {
+	if chromium != nil && hwnd != 0 {
 		done := make(chan struct{})
-		wv.Dispatch(func() {
+		p.Dispatch(func() {
 			system.ShowWindow(hwnd, system.SW_HIDE)
 			close(done)
 		})
@@ -404,13 +497,13 @@ func (p *PopupWindow) hideAndRestoreFocus(wv webview2.WebView, hwnd, target uint
 func (p *PopupWindow) Hide() {
 	p.mu.Lock()
 	hwnd := p.hwnd
-	wv := p.wv
+	chromium := p.chromium
 	target := p.targetHwnd
 	respChan := p.respChan
 	p.respChan = nil
 	p.mu.Unlock()
 
-	p.hideAndRestoreFocus(wv, hwnd, target)
+	p.hideAndRestoreFocus(chromium, hwnd, target)
 
 	if respChan != nil {
 		select {
@@ -427,10 +520,10 @@ func (p *PopupWindow) Submit(renderedText string) {
 	p.respChan = nil
 	target := p.targetHwnd
 	hwnd := p.hwnd
-	wv := p.wv
+	chromium := p.chromium
 	p.mu.Unlock()
 
-	p.hideAndRestoreFocus(wv, hwnd, target)
+	p.hideAndRestoreFocus(chromium, hwnd, target)
 
 	if respChan != nil {
 		textCopy := renderedText
@@ -502,11 +595,11 @@ func (p *PopupWindow) Stop(ctx context.Context) {
 	if p.server != nil {
 		_ = p.server.Shutdown(ctx)
 	}
-	p.mu.Lock()
-	wv := p.wv
-	p.mu.Unlock()
-	if wv != nil {
-		wv.Terminate()
+	p.dispatchMu.Lock()
+	tid := p.mainThread
+	p.dispatchMu.Unlock()
+	if tid != 0 {
+		_, _, _ = procPopupPostThreadMsgW.Call(uintptr(tid), popupWMQuit, 0, 0)
 	}
 }
 
