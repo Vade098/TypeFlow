@@ -1239,4 +1239,63 @@ func TestDetectCyclicDependencies(t *testing.T) {
 	}
 }
 
+func TestStorageCacheConsistency(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewStorage(dir)
+	if err != nil {
+		t.Fatalf("NewStorage failed: %v", err)
+	}
+
+	// Populate cache on empty storage
+	folders, err := st.LoadFolders()
+	if err != nil || len(folders) != 0 {
+		t.Fatalf("expected 0 folders, got %d (err=%v)", len(folders), err)
+	}
+	templates, err := st.LoadTemplates()
+	if err != nil || len(templates) != 0 {
+		t.Fatalf("expected 0 templates, got %d (err=%v)", len(templates), err)
+	}
+
+	// SaveFolder invalidates folder cache
+	if err := st.SaveFolders([]Folder{{ID: "f1", Name: "Test Folder", Enabled: true}}); err != nil {
+		t.Fatalf("SaveFolders failed: %v", err)
+	}
+	folders, err = st.LoadFolders()
+	if err != nil || len(folders) != 1 || folders[0].Name != "Test Folder" {
+		t.Fatalf("expected cached folders to update after SaveFolders, got %+v (err=%v)", folders, err)
+	}
+	// Mutating returned slice must not corrupt cache
+	folders[0].Name = "Mutated"
+	folders2, _ := st.LoadFolders()
+	if folders2[0].Name != "Test Folder" {
+		t.Fatalf("expected cache isolation from caller mutations, got %q", folders2[0].Name)
+	}
+
+	// SaveTemplate invalidates template cache
+	saved, err := st.SaveTemplate(&Template{ID: "t1", Title: "Alpha", Trigger: "/alpha", Blocks: []Block{{ID: "b1", Type: "text", Content: "Hello"}}})
+	if err != nil {
+		t.Fatalf("SaveTemplate failed: %v", err)
+	}
+	templates, err = st.LoadTemplates()
+	if err != nil || len(templates) != 1 || templates[0].Title != "Alpha" {
+		t.Fatalf("expected 1 template after SaveTemplate, got %+v (err=%v)", templates, err)
+	}
+
+	// Soft delete + Restore invalidates template cache
+	if err := st.DeleteTemplate(saved.ID, true); err != nil {
+		t.Fatalf("DeleteTemplate(soft) failed: %v", err)
+	}
+	templates, _ = st.LoadTemplates()
+	if len(templates) != 0 {
+		t.Fatalf("expected 0 templates after soft delete, got %d", len(templates))
+	}
+	if err := st.RestoreTemplate(saved.ID); err != nil {
+		t.Fatalf("RestoreTemplate failed: %v", err)
+	}
+	templates, _ = st.LoadTemplates()
+	if len(templates) != 1 || templates[0].ID != saved.ID {
+		t.Fatalf("expected restored template in cache, got %+v", templates)
+	}
+}
+
 func strPtr(s string) *string { return &s }

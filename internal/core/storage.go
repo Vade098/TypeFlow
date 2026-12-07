@@ -15,6 +15,12 @@ import (
 // Storage handles persistent JSON file storage for folders, templates, settings, and stats.
 type Storage struct {
 	mu                sync.RWMutex
+	backupMu          sync.Mutex
+	cacheMu           sync.Mutex
+	foldersCache      []Folder
+	foldersLoaded     bool
+	templatesCache    []Template
+	templatesLoaded   bool
 	BaseDir           string
 	TemplatesDir      string
 	TrashTemplatesDir string
@@ -96,23 +102,83 @@ func (s *Storage) safeWriteJSON(path string, data any) error {
 	return nil
 }
 
-// LoadFolders reads all folders from folders.json.
+func cloneFolders(src []Folder) []Folder {
+	if len(src) == 0 {
+		return []Folder{}
+	}
+	out := make([]Folder, len(src))
+	for i, f := range src {
+		if f.ParentID != nil {
+			p := *f.ParentID
+			f.ParentID = &p
+		}
+		out[i] = f
+	}
+	return out
+}
+
+func cloneTemplate(t Template) Template {
+	if t.FolderID != nil {
+		f := *t.FolderID
+		t.FolderID = &f
+	}
+	if len(t.Blocks) > 0 {
+		blocks := make([]Block, len(t.Blocks))
+		copy(blocks, t.Blocks)
+		t.Blocks = blocks
+	}
+	return t
+}
+
+func cloneTemplates(src []Template) []Template {
+	if len(src) == 0 {
+		return []Template{}
+	}
+	out := make([]Template, len(src))
+	for i, t := range src {
+		out[i] = cloneTemplate(t)
+	}
+	return out
+}
+
+func (s *Storage) invalidateFoldersCache() {
+	s.cacheMu.Lock()
+	s.foldersLoaded = false
+	s.foldersCache = nil
+	s.cacheMu.Unlock()
+}
+
+func (s *Storage) invalidateTemplatesCache() {
+	s.cacheMu.Lock()
+	s.templatesLoaded = false
+	s.templatesCache = nil
+	s.cacheMu.Unlock()
+}
+
+// LoadFolders reads all folders from folders.json (using in-memory cache when populated).
 func (s *Storage) LoadFolders() ([]Folder, error) {
+	s.cacheMu.Lock()
+	if s.foldersLoaded {
+		cached := cloneFolders(s.foldersCache)
+		s.cacheMu.Unlock()
+		return cached, nil
+	}
+	s.cacheMu.Unlock()
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if _, err := os.Stat(s.FoldersFile); os.IsNotExist(err) {
-		return []Folder{}, nil
-	}
-
-	data, err := os.ReadFile(s.FoldersFile)
-	if err != nil {
-		return nil, err
-	}
-
 	var folders []Folder
-	if err := json.Unmarshal(data, &folders); err != nil {
-		return []Folder{}, nil
+	if _, err := os.Stat(s.FoldersFile); os.IsNotExist(err) {
+		folders = []Folder{}
+	} else {
+		data, err := os.ReadFile(s.FoldersFile)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &folders); err != nil {
+			folders = []Folder{}
+		}
 	}
 
 	sort.Slice(folders, func(i, j int) bool {
@@ -122,6 +188,11 @@ func (s *Storage) LoadFolders() ([]Folder, error) {
 		return folders[i].Name < folders[j].Name
 	})
 
+	s.cacheMu.Lock()
+	s.foldersCache = cloneFolders(folders)
+	s.foldersLoaded = true
+	s.cacheMu.Unlock()
+
 	return folders, nil
 }
 
@@ -130,7 +201,11 @@ func (s *Storage) SaveFolders(folders []Folder) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.safeWriteJSON(s.FoldersFile, folders)
+	if err := s.safeWriteJSON(s.FoldersFile, folders); err != nil {
+		return err
+	}
+	s.invalidateFoldersCache()
+	return nil
 }
 
 // RenameFolder changes the name of a folder.
@@ -216,8 +291,16 @@ func (s *Storage) DeleteFolderAdvanced(
 	return s.SaveFolders(remaining)
 }
 
-// LoadTemplates reads all templates from data/templates/*.json.
+// LoadTemplates reads all templates from data/templates/*.json (using in-memory cache when populated).
 func (s *Storage) LoadTemplates() ([]Template, error) {
+	s.cacheMu.Lock()
+	if s.templatesLoaded {
+		cached := cloneTemplates(s.templatesCache)
+		s.cacheMu.Unlock()
+		return cached, nil
+	}
+	s.cacheMu.Unlock()
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -249,6 +332,11 @@ func (s *Storage) LoadTemplates() ([]Template, error) {
 	sort.Slice(templates, func(i, j int) bool {
 		return strings.ToLower(templates[i].Title) < strings.ToLower(templates[j].Title)
 	})
+
+	s.cacheMu.Lock()
+	s.templatesCache = cloneTemplates(templates)
+	s.templatesLoaded = true
+	s.cacheMu.Unlock()
 
 	return templates, nil
 }
@@ -409,6 +497,7 @@ func (s *Storage) SaveTemplate(template *Template) (*Template, error) {
 	}
 
 	template.FileName = newFileBase
+	s.invalidateTemplatesCache()
 
 	return template, nil
 }
@@ -481,10 +570,14 @@ func (s *Storage) DeleteTemplate(templateID string, soft bool) error {
 		_ = os.MkdirAll(s.TrashTemplatesDir, 0755)
 		dest := filepath.Join(s.TrashTemplatesDir, filepath.Base(src))
 		_ = os.Remove(dest)
-		return os.Rename(src, dest)
+		err = os.Rename(src, dest)
+	} else {
+		err = os.Remove(src)
 	}
-
-	return os.Remove(src)
+	if err == nil {
+		s.invalidateTemplatesCache()
+	}
+	return err
 }
 
 // RestoreTemplate restores a softly-deleted template from trash back to templates.
@@ -503,7 +596,11 @@ func (s *Storage) RestoreTemplate(templateID string) error {
 	destBase := s.uniqueTemplateFilenameLocked(tpl.Title, "")
 	dest := filepath.Join(s.TemplatesDir, destBase+".json")
 	_ = os.Remove(dest)
-	return os.Rename(src, dest)
+	if err := os.Rename(src, dest); err != nil {
+		return err
+	}
+	s.invalidateTemplatesCache()
+	return nil
 }
 
 // ListTrash returns all templates currently in the trash.
@@ -807,10 +904,11 @@ func (s *Storage) RecordUsage(templateID string) error {
 	return s.SaveStats(stats)
 }
 
-// CreateDailyBackup creates a daily snapshot of folders, settings, stats, and templates.
+// CreateDailyBackup creates a daily snapshot of folders, settings, stats, and templates
+// without blocking concurrent template or folder reads.
 func (s *Storage) CreateDailyBackup(force bool) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
 
 	today := time.Now().Format("2006-01-02")
 	backupDir := filepath.Join(s.BackupsDir, today)
@@ -822,7 +920,9 @@ func (s *Storage) CreateDailyBackup(force bool) (string, error) {
 		return backupDir, nil
 	}
 
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
+	tmpDir := backupDir + ".tmp"
+	_ = os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(tmpDir, 0755); err != nil {
 		return "", err
 	}
 
@@ -830,15 +930,19 @@ func (s *Storage) CreateDailyBackup(force bool) (string, error) {
 	for _, fname := range []string{"folders.json", "settings.json", "stats.json"} {
 		src := filepath.Join(s.BaseDir, fname)
 		if _, err := os.Stat(src); err == nil {
-			dest := filepath.Join(backupDir, fname)
+			dest := filepath.Join(tmpDir, fname)
 			_ = copyFile(src, dest)
 		}
 	}
 
 	// Copy templates directory
-	destTemplates := filepath.Join(backupDir, "templates")
-	_ = os.RemoveAll(destTemplates)
+	destTemplates := filepath.Join(tmpDir, "templates")
 	_ = copyDir(s.TemplatesDir, destTemplates)
+
+	_ = os.RemoveAll(backupDir)
+	if err := os.Rename(tmpDir, backupDir); err != nil {
+		return "", err
+	}
 
 	return backupDir, nil
 }

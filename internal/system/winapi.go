@@ -35,6 +35,7 @@ var (
 	procSetWindowPos               = modUser32.NewProc("SetWindowPos")
 	procIsZoomed                   = modUser32.NewProc("IsZoomed")
 	procCallWindowProcW            = modUser32.NewProc("CallWindowProcW")
+	procSetLayeredWindowAttributes = modUser32.NewProc("SetLayeredWindowAttributes")
 
 	procCreateMutexW = modKernel32.NewProc("CreateMutexW")
 	procCloseHandle  = modKernel32.NewProc("CloseHandle")
@@ -118,7 +119,11 @@ const (
 	WS_CLIPCHILDREN = 0x02000000
 	WS_CLIPSIBLINGS = 0x04000000
 
-	WS_EX_TOPMOST = 0x00000008
+	WS_EX_TOPMOST    = 0x00000008
+	WS_EX_TOOLWINDOW = 0x00000080
+	WS_EX_LAYERED    = 0x00080000
+	WS_EX_NOACTIVATE = 0x08000000
+	LWA_ALPHA        = 0x00000002
 
 	HWND_TOPMOST   = ^uintptr(0) // -1
 	HWND_NOTOPMOST = ^uintptr(1) // -2
@@ -532,7 +537,7 @@ func SetWindowDarkBackground(hwnd uintptr) {
 }
 
 // CreateHiddenPopupWindow creates an initially hidden, frameless, dark-background Win32 window
-// so WebView2 can attach without flashing a visible white window on startup.
+// placed off-screen and fully transparent so WebView2 can attach without flashing white on startup.
 func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	className, _ := syscall.UTF16PtrFromString("TypeFlowPopupWindowClass")
@@ -552,17 +557,33 @@ func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
 	}
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	const wsExToolWindow = 0x00000080
-	exStyle := uintptr(WS_EX_TOPMOST | wsExToolWindow)
+	exStyle := uintptr(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE)
 	style := uintptr(WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS)
+	var offscreenPos int32 = -32000
+	offscreen := uintptr(offscreenPos)
 
 	hwnd, _, _ := procCreateWindowExW.Call(
 		exStyle,
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(winTitle)),
 		style,
-		0, 0, uintptr(w), uintptr(h),
+		offscreen, offscreen, uintptr(w), uintptr(h),
 		0, 0, hInst, 0,
 	)
+	if hwnd != 0 && procSetLayeredWindowAttributes.Find() == nil {
+		procSetLayeredWindowAttributes.Call(hwnd, 0, 0, LWA_ALPHA)
+	}
 	return hwnd
+}
+
+// RevealPopupWindow clears the startup transparency and no-activate flags before showing the popup.
+func RevealPopupWindow(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	exStyle := GetWindowLongPtr(hwnd, GWL_EXSTYLE)
+	cleaned := exStyle &^ uintptr(WS_EX_LAYERED|WS_EX_NOACTIVATE)
+	if cleaned != exStyle {
+		SetWindowLongPtr(hwnd, GWL_EXSTYLE, cleaned)
+	}
 }

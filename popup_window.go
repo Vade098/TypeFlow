@@ -231,8 +231,8 @@ func (p *PopupWindow) Start() {
 		// Subclass window proc to intercept WM_CLOSE so it never terminates the webview loop
 		oldPopupWndProc = system.SetWindowLongPtr(hwnd, system.GWL_WNDPROC, syscall.NewCallback(popupSubclassWndProc))
 
-		// Initially hidden
-		system.SetWindowPos(hwnd, system.HWND_TOPMOST, 0, 0, 820, 520, system.SWP_NOMOVE|system.SWP_NOSIZE|system.SWP_FRAMECHANGED|system.SWP_HIDEWINDOW)
+		// Initially hidden and off-screen until ShowMode is called
+		system.SetWindowPos(hwnd, system.HWND_TOPMOST, -32000, -32000, 820, 520, system.SWP_FRAMECHANGED|system.SWP_HIDEWINDOW|system.SWP_NOACTIVATE)
 
 		// Navigate to embedded frontend on local HTTP server with per-session auth token
 		wv.Navigate(fmt.Sprintf("%s/index.html?popup=1&token=%s", p.baseURL, p.authToken))
@@ -324,6 +324,7 @@ func (p *PopupWindow) ShowMode(mode string, data any, targetHwnd uintptr) *strin
 
 	wv.Dispatch(func() {
 		system.EnableWindowDarkMode(hwnd)
+		system.RevealPopupWindow(hwnd)
 		system.SetWindowPos(hwnd, system.HWND_TOPMOST, x, y, w, h, system.SWP_FRAMECHANGED|system.SWP_SHOWWINDOW)
 		system.ShowWindow(hwnd, system.SW_SHOW)
 		system.SetForegroundWindow(hwnd)

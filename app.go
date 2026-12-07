@@ -102,8 +102,13 @@ func (a *WailsApp) startup(ctx context.Context) {
 	a.popup.Start()
 	a.systemApp.Start()
 
-	// Create daily backup in background if enabled (with 7-day retention)
+	if a.systemApp != nil && a.systemApp.Tray != nil {
+		a.systemApp.Tray.ShowBalloonSilent("TypeFlow", "Запущен и готов к работе")
+	}
+
+	// Create daily backup in background after startup settles (with 7-day retention)
 	go func() {
+		time.Sleep(3 * time.Second)
 		if st, err := a.storage.LoadSettings(); err == nil && st.BackupEnabled {
 			_, _ = a.storage.CreateDailyBackup(false)
 		}
