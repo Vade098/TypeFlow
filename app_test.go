@@ -505,6 +505,61 @@ func TestGetWorkArea(t *testing.T) {
 	}
 }
 
+func TestSetFolderTriggerKeyCascadesToSubfolders(t *testing.T) {
+	tmpDir := t.TempDir()
+	st, err := core.NewStorage(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysApp := system.NewTypeFlowApp(st)
+	app := &WailsApp{
+		storage:   st,
+		systemApp: sysApp,
+	}
+
+	rootFolder, err := app.SaveFolder(core.Folder{Name: "Root", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subFolder, err := app.SaveFolder(core.Folder{Name: "Sub", ParentID: &rootFolder.ID, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deepFolder, err := app.SaveFolder(core.Folder{Name: "Deep", ParentID: &subFolder.ID, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t1, _ := app.SaveTemplate(core.Template{Title: "T1", FolderID: &rootFolder.ID, Trigger: "t1"})
+	t2, _ := app.SaveTemplate(core.Template{Title: "T2", FolderID: &subFolder.ID, Trigger: "t2"})
+	t3, _ := app.SaveTemplate(core.Template{Title: "T3", FolderID: &deepFolder.ID, Trigger: "t3"})
+
+	updated, err := app.SetFolderTriggerKey(rootFolder.ID, "tab")
+	if err != nil {
+		t.Fatalf("SetFolderTriggerKey failed: %v", err)
+	}
+	if updated != 3 {
+		t.Fatalf("expected 3 templates updated, got %d", updated)
+	}
+
+	for _, id := range []string{t1.ID, t2.ID, t3.ID} {
+		tpl, err := st.LoadTemplate(id)
+		if err != nil || tpl == nil {
+			t.Fatalf("LoadTemplate(%s) failed: %v", id, err)
+		}
+		if tpl.TriggerKey != "tab" {
+			t.Fatalf("expected template %s trigger_key 'tab', got %q", id, tpl.TriggerKey)
+		}
+	}
+
+	folders, _ := st.LoadFolders()
+	for _, f := range folders {
+		if f.TriggerKey != "tab" {
+			t.Fatalf("expected folder %s trigger_key 'tab', got %q", f.Name, f.TriggerKey)
+		}
+	}
+}
+
 func init() {
 	_ = json.Marshal
 }

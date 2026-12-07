@@ -32,11 +32,22 @@ type Storage struct {
 	ScalePresetsFile  string
 }
 
+// DefaultDataDir returns the "data" directory located next to the running executable.
+func DefaultDataDir() string {
+	if exePath, err := os.Executable(); err == nil && exePath != "" {
+		return filepath.Join(filepath.Dir(exePath), "data")
+	}
+	if abs, err := filepath.Abs("data"); err == nil {
+		return abs
+	}
+	return "data"
+}
+
 // NewStorage initializes a new Storage instance with the given base directory.
 func NewStorage(baseDir string) (*Storage, error) {
 	resolved := baseDir
 	if resolved == "" {
-		resolved = "data"
+		resolved = DefaultDataDir()
 	}
 	absBase, err := filepath.Abs(resolved)
 	if err != nil {

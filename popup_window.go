@@ -365,18 +365,6 @@ func (p *PopupWindow) ShowMode(mode string, data any, targetHwnd uintptr) *strin
 			data = fList
 		}
 
-	case "notice":
-		w = 1000
-		h = 500
-		if int(w) > workW-40 {
-			w = int32(workW - 40)
-		}
-		if int(h) > workH-40 {
-			h = int32(workH - 40)
-		}
-		x = (int32(workW) - w) / 2
-		y = (int32(workH) - h) / 2
-
 	case "trigger":
 		tw := int(float64(workW) * 0.42)
 		if tw < 720 {
@@ -443,11 +431,6 @@ func (p *PopupWindow) ShowSearch(targetHwnd uintptr) {
 // ShowFolders opens the Quick Folders switcher popup window.
 func (p *PopupWindow) ShowFolders(targetHwnd uintptr) {
 	p.ShowMode("folders", nil, targetHwnd)
-}
-
-// ShowNotice opens the diagnostic notice popup window.
-func (p *PopupWindow) ShowNotice(targetHwnd uintptr) {
-	p.ShowMode("notice", nil, targetHwnd)
 }
 
 // GetTargetHwnd returns the recorded HWND that had focus before popup opened.

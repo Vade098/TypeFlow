@@ -557,7 +557,7 @@ func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
 	}
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
-	exStyle := uintptr(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE)
+	exStyle := uintptr(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
 	style := uintptr(WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS)
 	var offscreenPos int32 = -32000
 	offscreen := uintptr(offscreenPos)
@@ -570,19 +570,16 @@ func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
 		offscreen, offscreen, uintptr(w), uintptr(h),
 		0, 0, hInst, 0,
 	)
-	if hwnd != 0 && procSetLayeredWindowAttributes.Find() == nil {
-		procSetLayeredWindowAttributes.Call(hwnd, 0, 0, LWA_ALPHA)
-	}
 	return hwnd
 }
 
-// RevealPopupWindow clears the startup transparency and no-activate flags before showing the popup.
+// RevealPopupWindow clears the no-activate flag before showing the popup.
 func RevealPopupWindow(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
 	exStyle := GetWindowLongPtr(hwnd, GWL_EXSTYLE)
-	cleaned := exStyle &^ uintptr(WS_EX_LAYERED|WS_EX_NOACTIVATE)
+	cleaned := exStyle &^ uintptr(WS_EX_NOACTIVATE)
 	if cleaned != exStyle {
 		SetWindowLongPtr(hwnd, GWL_EXSTYLE, cleaned)
 	}

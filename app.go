@@ -389,22 +389,41 @@ func (a *WailsApp) RenameFolder(id, name string) (*core.Folder, error) {
 	return f, err
 }
 
-// SetFolderTriggerKey sets trigger_key on the folder and all templates inside it.
+// SetFolderTriggerKey sets trigger_key on the folder, all its subfolders, and all templates inside them.
 func (a *WailsApp) SetFolderTriggerKey(folderID, triggerKey string) (int, error) {
 	folders, err := a.storage.LoadFolders()
 	if err != nil {
 		return 0, err
 	}
+
+	targetFolderIDs := map[string]bool{folderID: true}
 	found := false
 	for i := range folders {
 		if folders[i].ID == folderID {
-			folders[i].TriggerKey = triggerKey
 			found = true
 			break
 		}
 	}
 	if !found {
 		return 0, fmt.Errorf("folder not found: %s", folderID)
+	}
+
+	// Collect all descendant subfolders recursively
+	changed := true
+	for changed {
+		changed = false
+		for _, f := range folders {
+			if f.ParentID != nil && targetFolderIDs[*f.ParentID] && !targetFolderIDs[f.ID] {
+				targetFolderIDs[f.ID] = true
+				changed = true
+			}
+		}
+	}
+
+	for i := range folders {
+		if targetFolderIDs[folders[i].ID] {
+			folders[i].TriggerKey = triggerKey
+		}
 	}
 	if err := a.storage.SaveFolders(folders); err != nil {
 		return 0, err
@@ -416,7 +435,7 @@ func (a *WailsApp) SetFolderTriggerKey(folderID, triggerKey string) (int, error)
 	}
 	updated := 0
 	for i := range templates {
-		if templates[i].FolderID != nil && *templates[i].FolderID == folderID {
+		if templates[i].FolderID != nil && targetFolderIDs[*templates[i].FolderID] {
 			templates[i].TriggerKey = triggerKey
 			if _, err := a.storage.SaveTemplate(&templates[i]); err == nil {
 				updated++
