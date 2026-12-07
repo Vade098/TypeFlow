@@ -253,7 +253,7 @@ async function loadTemplateData(tpl) {
     if (b.type === 'input') {
       formValues[b.id] = b.default ?? '';
     } else if (b.type === 'radio') {
-      formValues[b.id] = b.default ?? (b.options && b.options[0] ? b.options[0].label : '');
+      formValues[b.id] = '';
     } else if (b.type === 'matrix_checkbox') {
       formValues[b.id] = {};
       (b.rows || []).forEach(r => {
@@ -407,24 +407,43 @@ function renderFormUI() {
       });
 
       const listEl = blockCard.querySelector('.radio-options-list');
-      (b.options || []).forEach((opt, idx) => {
-        const isSelected = formValues[b.id] === opt.label || formValues[b.id] === opt.output;
+      const optionRows = [];
+      const syncRadioOptionStates = () => {
+        const curVal = formValues[b.id] || '';
+        const hasSelection = curVal !== '';
+        optionRows.forEach(({ opt: rowOpt, optEl, cb }) => {
+          const isThisSelected = hasSelection && (curVal === rowOpt.label || curVal === rowOpt.output);
+          const isLocked = hasSelection && !isThisSelected;
+          cb.checked = isThisSelected;
+          cb.disabled = isLocked;
+          optEl.classList.toggle('selected', isThisSelected);
+          optEl.classList.toggle('is-disabled', isLocked);
+        });
+      };
+
+      (b.options || []).forEach((opt) => {
         const optEl = document.createElement('label');
-        optEl.className = `radio-option-item ${isSelected ? 'selected' : ''}`;
+        optEl.className = 'radio-option-item';
         optEl.innerHTML = `
-          <input type="radio" name="radio_${escapeHtml(b.id)}" class="custom-radio" value="${escapeHtml(opt.label)}" ${isSelected ? 'checked' : ''}>
+          <input type="checkbox" class="custom-checkbox" value="${escapeHtml(opt.label)}">
           <div class="radio-option-text">${escapeHtml(opt.label)}</div>
         `;
+        const cb = optEl.querySelector('input.custom-checkbox');
+        optionRows.push({ opt, optEl, cb });
 
-        optEl.addEventListener('click', async (e) => {
-          formValues[b.id] = opt.label;
-          listEl.querySelectorAll('.radio-option-item').forEach(el => el.classList.remove('selected'));
-          optEl.classList.add('selected');
+        cb.addEventListener('change', async () => {
+          if (cb.checked) {
+            formValues[b.id] = opt.label;
+          } else {
+            formValues[b.id] = '';
+          }
+          syncRadioOptionStates();
           await onFieldChanged(b.id);
         });
 
         listEl.appendChild(optEl);
       });
+      syncRadioOptionStates();
     }
 
     else if (b.type === 'matrix_checkbox') {
@@ -844,7 +863,7 @@ async function resetToNorm() {
       const inputEl = card ? card.querySelector('input.form-input') : null;
       if (inputEl) inputEl.value = b.default ?? '';
     } else if (b.type === 'radio') {
-      formValues[b.id] = b.default ?? (b.options && b.options[0] ? b.options[0].label : '');
+      formValues[b.id] = '';
     } else if (b.type === 'matrix_checkbox') {
       formValues[b.id] = {};
       (b.rows || []).forEach(r => formValues[b.id][r] = []);

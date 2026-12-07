@@ -283,6 +283,11 @@
               <span class="btn-icon-slot" data-icon="copy"></span>
               <span>Вставить тег</span>
             </button>
+            <div class="toolbar-divider"></div>
+            <button type="button" id="btn-open-tree-editor" class="btn-toolbar-fmt" title="Древовидный редактор тегов и условий показа">
+              <span class="btn-icon-slot" data-icon="layers"></span>
+              <span>Дерево тегов</span>
+            </button>
           </div>
 
           <!-- Editor Split Workspace -->
@@ -320,6 +325,7 @@
             </div>
 
             <!-- Right Column: Tag Inspector Panel (collapsed by default) -->
+            <div id="inspector-resizer" class="inspector-resizer" style="display: none;" title="Потяните для изменения ширины панели"></div>
             <aside id="editor-inspector-column" class="editor-inspector-column collapsed">
               <div id="inspector-toggle-header" class="inspector-toggle-header" title="Настройка выбранного тега (Ctrl+I)">
                 <span class="btn-icon-slot inspector-toggle-icon" data-icon="sliders"></span>
@@ -367,7 +373,7 @@
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <div class="form-group">
+                  <div class="form-group" id="prop-default-group">
                     <label class="form-label">По умолчанию</label>
                     <input type="text" id="prop-default" class="form-input" placeholder="Значение" autocomplete="off">
                   </div>
@@ -408,7 +414,10 @@
 
                 <!-- 0. Conditional Text Snippet Specific -->
                 <div id="inspector-snippet-settings" class="inspector-section" style="display: none;">
-                  <div class="inspector-section-title">Текст фрагмента (сниппет)</div>
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                    <div class="inspector-section-title" style="margin: 0;">Текст фрагмента (сниппет)</div>
+                    <button type="button" id="btn-snippet-large-editor" class="btn btn-secondary btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" title="Открыть большой редактор текста">⤢ Развернуть</button>
+                  </div>
                   <div class="form-group" style="margin-bottom: 4px;">
                     <label class="form-label" style="font-size: 11px;">Вставляемый текст (поддерживает {переменные}):</label>
                     <textarea id="prop-snippet-content" class="form-input" rows="4" style="font-size: 12px; resize: vertical; min-height: 70px;" placeholder="Текст, который автоматически вставится в протокол при выполнении условия..."></textarea>
@@ -444,7 +453,7 @@
                         <tr>
                           <th>Кнопка</th>
                           <th>В протокол</th>
-                          <th style="width: 22px;"></th>
+                          <th style="width: 58px;"></th>
                         </tr>
                       </thead>
                       <tbody id="prop-radio-options-tbody"></tbody>
@@ -831,7 +840,7 @@
   </div>
 
   <!-- Calculator Builder Modal -->
-  <div id="modal-calc-builder" class="modal-overlay">
+  <div id="modal-calc-builder" class="modal-overlay" style="z-index: 1300;">
     <div class="modal-card modal-large" style="width: 740px;">
       <div class="modal-header">
         <div class="modal-title">
@@ -946,7 +955,7 @@
   </div>
 
   <!-- 2D Matrix Table Builder Modal -->
-  <div id="modal-matrix-builder" class="modal-overlay">
+  <div id="modal-matrix-builder" class="modal-overlay" style="z-index: 1300;">
     <div class="modal-card modal-large" style="width: 1100px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header">
         <div class="modal-title" style="display: flex; align-items: center; gap: 8px;">
@@ -990,6 +999,12 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btn-matrix-add-col" style="display: flex; align-items: center; gap: 6px;">
               <span data-icon="plus"></span>
               <span>+ Добавить столбец</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-matrix-transpose" title="Поменять местами строки и столбцы">
+              <span>⇄ Строки ↔ Столбцы</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-matrix-clear-vals" title="Очистить текст во всех ячейках">
+              <span>Очистить ячейки</span>
             </button>
           </div>
           <div id="matrix-builder-stats" style="font-size: 12px; color: var(--text-muted);"></div>
@@ -1313,28 +1328,6 @@
   <!-- Toast notification container -->
   </div>
 
-  <!-- Radio Option Output Text Editor Modal -->
-  <div id="modal-radio-output-editor" class="modal-overlay">
-    <div id="modal-radio-output-card" class="modal-card" style="width: min(92vw, 1120px); height: min(84vh, 760px); display: flex; flex-direction: column;">
-      <div class="modal-header">
-        <div class="modal-title">
-          <span data-icon="fileText"></span>
-          <span id="radio-output-editor-title">Текст в протокол</span>
-        </div>
-        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-radio-output-editor">
-          <span data-icon="x"></span>
-        </button>
-      </div>
-      <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 14px;">
-        <textarea id="radio-output-editor-textarea" class="form-input" style="flex: 1; width: 100%; height: 100%; resize: none; font-size: 13.5px; line-height: 1.55; padding: 12px;" placeholder="Введите текст для вставки в протокол (поддерживается многострочный текст)..."></textarea>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary btn-close-modal" data-modal="modal-radio-output-editor">Отмена</button>
-        <button id="btn-save-radio-output" class="btn btn-primary">Сохранить</button>
-      </div>
-    </div>
-  </div>
-
   <!-- VIEW 2: Trigger Form -->
   <div id="view-trigger" class="typeflow-view">
     <div class="form-window-layout">
@@ -1487,6 +1480,194 @@
       <div class="palette-footer">
         <span>Отключенные папки не перехватывают триггеры</span>
         <kbd>Esc</kbd>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tree Graph Editor Modal -->
+  <div id="modal-tree-editor" class="modal-overlay">
+    <div class="modal-card modal-large" style="width: 96vw; max-width: 96vw; height: 90vh; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title" style="display: flex; align-items: center; gap: 8px;">
+          <span data-icon="layers"></span>
+          <span>Схема тегов и условий показа</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-tree-editor">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="graph-toolbar">
+        <div class="graph-toolbar-group">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-graph-zoom-out" title="Отдалить">−</button>
+          <span id="graph-zoom-label" style="font-family: var(--font-mono); font-size: 11.5px; min-width: 44px; text-align: center;">100%</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-graph-zoom-in" title="Приблизить">+</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-graph-fit">Вписать</button>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; margin-left: 10px; cursor: pointer;">
+            <input type="checkbox" id="chk-graph-only-cond">
+            <span>Только ветки с условиями</span>
+          </label>
+        </div>
+        <div class="graph-toolbar-group" style="font-size: 11px; color: var(--text-muted);">
+          <span>Колёсико — масштаб • Перетаскивание — панорама • Клик по блоку — отдельное окно правки</span>
+        </div>
+      </div>
+      <div id="graph-viewport" class="graph-viewport">
+        <div id="graph-stage" class="graph-stage">
+          <svg id="graph-edges-svg" class="graph-edges-svg"></svg>
+          <div id="graph-nodes-layer"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Separate Node Editor Modal (opens over the Graph Editor) -->
+  <div id="modal-graph-node-edit" class="modal-overlay" style="z-index: 1200;">
+    <div class="modal-card" style="width: 560px; max-width: 94vw; max-height: 86vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title" style="display: flex; align-items: center; gap: 8px;">
+          <span data-icon="sliders"></span>
+          <span id="graph-node-modal-title">Редактирование тега</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-graph-node-edit">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" style="padding: 14px 18px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Название (метка)</label>
+            <input type="text" id="gn-label" class="form-input" autocomplete="off">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">ID переменной</label>
+            <input type="text" id="gn-id" class="form-input" style="font-family: var(--font-mono); font-size: 11.5px;" autocomplete="off">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px;">
+          <div class="form-group" id="gn-default-group" style="margin-bottom: 0;">
+            <label class="form-label">По умолчанию</label>
+            <input type="text" id="gn-default" class="form-input" autocomplete="off">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Префикс</label>
+            <input type="text" id="gn-prefix" class="form-input" autocomplete="off">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Суффикс</label>
+            <input type="text" id="gn-suffix" class="form-input" autocomplete="off">
+          </div>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;">
+          <input type="checkbox" id="gn-required" class="custom-checkbox">
+          <span>Обязательное поле</span>
+        </label>
+
+        <div style="padding: 10px 12px; background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 8px;">
+          <div style="font-size: 11.5px; font-weight: 600;">Условие показа (от кого зависит)</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <select id="gn-showif-parent" class="form-input" style="font-size: 12px;"></select>
+            <div id="gn-showif-val-wrap"></div>
+          </div>
+        </div>
+
+        <div id="gn-input-section" style="display: none; padding: 10px 12px; background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); flex-direction: column; gap: 8px;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center;">
+            <div>
+              <label class="form-label">Тип ввода</label>
+              <select id="gn-input-type" class="form-input" style="font-size: 12px;">
+                <option value="text">Обычный текст</option>
+                <option value="number">Число (для формул и диапазонов)</option>
+              </select>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 14px;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer;">
+                <input type="checkbox" id="gn-input-autotime" class="custom-checkbox">
+                <span>Авто-формат времени (ЧЧ:ММ)</span>
+              </label>
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; cursor: pointer;">
+                <input type="checkbox" id="gn-input-hide-emit" class="custom-checkbox">
+                <span>Не выводить в итоговый текст</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="gn-date-section" style="display: none;">
+          <label class="form-label">Формат даты</label>
+          <input type="text" id="gn-date-format" class="form-input" placeholder="%d.%m.%Y" autocomplete="off">
+        </div>
+
+        <div id="gn-calc-section" style="display: none; padding: 10px 12px; background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); flex-direction: column; gap: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <span id="gn-calc-summary" style="font-size: 11.5px; color: var(--text-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-gn-open-calc">Конструктор формулы...</button>
+          </div>
+        </div>
+
+        <div id="gn-matrix-section" style="display: none; padding: 10px 12px; background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); flex-direction: column; gap: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <span id="gn-matrix-summary" style="font-size: 11.5px; color: var(--text-muted);"></span>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-gn-open-matrix">Открыть конструктор матрицы (2D таблица)...</button>
+          </div>
+        </div>
+
+        <div id="gn-text-section" style="display: none;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+            <label class="form-label" style="margin: 0;">Текст фрагмента</label>
+            <button type="button" id="btn-gn-snippet-large-editor" class="btn btn-secondary btn-sm" style="height: 24px; padding: 0 8px; font-size: 11px;" title="Открыть большой редактор текста">⤢ Развернуть</button>
+          </div>
+          <textarea id="gn-text-content" class="form-input" rows="4" style="resize: vertical;"></textarea>
+        </div>
+
+        <div id="gn-radio-section" style="display: none;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <label class="form-label" style="margin: 0;">Варианты выбора («кнопка → текст»)</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-gn-add-opt">+ Вариант</button>
+          </div>
+          <div style="max-height: 210px; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
+            <table class="options-table">
+              <thead>
+                <tr>
+                  <th>Кнопка</th>
+                  <th>В протокол</th>
+                  <th style="width: 58px;"></th>
+                </tr>
+              </thead>
+              <tbody id="gn-radio-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" class="btn btn-danger btn-sm" id="btn-gn-delete">Удалить тег</button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-close-modal" data-modal="modal-graph-node-edit">Отмена</button>
+          <button type="button" class="btn btn-primary" id="btn-gn-save">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Radio Option Output Text Editor Modal (topmost in DOM and z-index) -->
+  <div id="modal-radio-output-editor" class="modal-overlay" style="z-index: 9999;">
+    <div id="modal-radio-output-card" class="modal-card" style="width: min(92vw, 1120px); height: min(84vh, 760px); display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <span data-icon="fileText"></span>
+          <span id="radio-output-editor-title">Текст в протокол</span>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-close-modal" data-modal="modal-radio-output-editor">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 14px;">
+        <textarea id="radio-output-editor-textarea" class="form-input" style="flex: 1; width: 100%; height: 100%; resize: none; font-size: 13.5px; line-height: 1.55; padding: 12px;" placeholder="Введите текст для вставки в протокол (поддерживается многострочный текст)..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-close-modal" data-modal="modal-radio-output-editor">Отмена</button>
+        <button id="btn-save-radio-output" class="btn btn-primary">Сохранить</button>
       </div>
     </div>
   </div>
