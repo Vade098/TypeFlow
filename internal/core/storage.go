@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,8 @@ type Storage struct {
 	StatsFile         string
 	CalcPresetsFile   string
 	ScalePresetsFile  string
+	NotesFile         string
+	NotesImagesDir    string
 }
 
 // DefaultDataDir returns the "data" directory located next to the running executable.
@@ -64,6 +67,8 @@ func NewStorage(baseDir string) (*Storage, error) {
 		StatsFile:         filepath.Join(absBase, "stats.json"),
 		CalcPresetsFile:   filepath.Join(absBase, "calc_presets.json"),
 		ScalePresetsFile:  filepath.Join(absBase, "scale_presets.json"),
+		NotesFile:         filepath.Join(absBase, "notes.json"),
+		NotesImagesDir:    filepath.Join(absBase, "notes_images"),
 	}
 
 	if err := os.MkdirAll(s.TemplatesDir, 0755); err != nil {
@@ -73,6 +78,9 @@ func NewStorage(baseDir string) (*Storage, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(s.BackupsDir, 0755); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.NotesImagesDir, 0755); err != nil {
 		return nil, err
 	}
 
@@ -1167,4 +1175,186 @@ func (s *Storage) SeedDefaultTemplatesIfEmpty() (bool, error) {
 	_, _ = s.SaveTemplate(tVisit)
 
 	return true, nil
+}
+
+// =====================================================================
+// Notes & Note Images Storage
+// =====================================================================
+
+// LoadNotes loads all saved user notes from notes.json.
+func (s *Storage) LoadNotes() ([]Note, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	data, err := os.ReadFile(s.NotesFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []Note{}, nil
+		}
+		return nil, err
+	}
+	var notes []Note
+	if err := json.Unmarshal(data, &notes); err != nil {
+		return []Note{}, nil
+	}
+	for i := range notes {
+		if notes[i].Tags == nil {
+			notes[i].Tags = []string{}
+		}
+		if notes[i].Images == nil {
+			notes[i].Images = []string{}
+		}
+	}
+	return notes, nil
+}
+
+// SaveNotes persists the full notes slice to notes.json.
+func (s *Storage) SaveNotes(notes []Note) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if notes == nil {
+		notes = []Note{}
+	}
+	return s.safeWriteJSON(s.NotesFile, notes)
+}
+
+// SaveNote creates or updates a single note and returns the saved Note.
+func (s *Storage) SaveNote(note Note) (Note, error) {
+	notes, err := s.LoadNotes()
+	if err != nil {
+		notes = []Note{}
+	}
+	now := time.Now().Format(time.RFC3339)
+	if strings.TrimSpace(note.ID) == "" {
+		note.ID = GenerateUUID()
+		note.CreatedAt = now
+	}
+	if note.CreatedAt == "" {
+		note.CreatedAt = now
+	}
+	note.UpdatedAt = now
+	if note.Tags == nil {
+		note.Tags = []string{}
+	}
+	if note.Images == nil {
+		note.Images = []string{}
+	}
+
+	updated := false
+	for i := range notes {
+		if notes[i].ID == note.ID {
+			if notes[i].CreatedAt != "" {
+				note.CreatedAt = notes[i].CreatedAt
+			}
+			notes[i] = note
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		notes = append([]Note{note}, notes...)
+	}
+
+	if err := s.SaveNotes(notes); err != nil {
+		return Note{}, err
+	}
+	return note, nil
+}
+
+// DeleteNote removes a note by ID (and cleans up unreferenced images).
+func (s *Storage) DeleteNote(id string) (bool, error) {
+	notes, err := s.LoadNotes()
+	if err != nil {
+		return false, err
+	}
+	var targetImages []string
+	var next []Note
+	found := false
+	for _, n := range notes {
+		if n.ID == id {
+			found = true
+			targetImages = append(targetImages, n.Images...)
+			continue
+		}
+		next = append(next, n)
+	}
+	if !found {
+		return false, nil
+	}
+	if err := s.SaveNotes(next); err != nil {
+		return false, err
+	}
+	// Remove unreferenced images
+	stillUsed := make(map[string]bool)
+	for _, n := range next {
+		for _, img := range n.Images {
+			stillUsed[img] = true
+		}
+	}
+	for _, img := range targetImages {
+		if !stillUsed[img] && img != "" {
+			_ = os.Remove(filepath.Join(s.NotesImagesDir, filepath.Base(img)))
+		}
+	}
+	return true, nil
+}
+
+// SaveNoteImage decodes a base64 (or data URL) JPEG/PNG image and stores it in data/notes_images/.
+func (s *Storage) SaveNoteImage(filename string, base64Data string) (string, error) {
+	raw := strings.TrimSpace(base64Data)
+	ext := strings.ToLower(filepath.Ext(filename))
+	if strings.HasPrefix(raw, "data:") {
+		parts := strings.SplitN(raw, ",", 2)
+		if len(parts) == 2 {
+			meta := strings.ToLower(parts[0])
+			if ext == "" {
+				if strings.Contains(meta, "image/png") {
+					ext = ".png"
+				} else if strings.Contains(meta, "image/jpeg") || strings.Contains(meta, "image/jpg") {
+					ext = ".jpg"
+				}
+			}
+			raw = parts[1]
+		}
+	}
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+		return "", fmt.Errorf("поддерживаются только изображения PNG и JPEG")
+	}
+
+	decoded, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return "", err
+	}
+	if len(decoded) == 0 {
+		return "", fmt.Errorf("пустое изображение")
+	}
+
+	if err := os.MkdirAll(s.NotesImagesDir, 0755); err != nil {
+		return "", err
+	}
+	storedName := fmt.Sprintf("note_%s%s", GenerateUUID()[:12], ext)
+	fullPath := filepath.Join(s.NotesImagesDir, storedName)
+	if err := os.WriteFile(fullPath, decoded, 0644); err != nil {
+		return "", err
+	}
+	return storedName, nil
+}
+
+// GetNoteImageDataURL reads a stored note image and returns a data:image/...;base64,... URL.
+func (s *Storage) GetNoteImageDataURL(filename string) (string, error) {
+	base := filepath.Base(strings.TrimSpace(filename))
+	if base == "" || base == "." || base == ".." {
+		return "", fmt.Errorf("invalid image filename")
+	}
+	fullPath := filepath.Join(s.NotesImagesDir, base)
+	data, err := os.ReadFile(fullPath)
+	if err != nil {
+		return "", err
+	}
+	mime := "image/png"
+	ext := strings.ToLower(filepath.Ext(base))
+	if ext == ".jpg" || ext == ".jpeg" {
+		mime = "image/jpeg"
+	}
+	return fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(data)), nil
 }

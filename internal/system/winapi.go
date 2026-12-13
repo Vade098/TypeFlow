@@ -529,7 +529,7 @@ func EnableWindowDarkMode(hwnd uintptr) {
 // SetWindowDarkBackground sets a dark background brush on the window class.
 func SetWindowDarkBackground(hwnd uintptr) {
 	if procCreateSolidBrush.Find() == nil {
-		hBrush, _, _ := procCreateSolidBrush.Call(0x00160D09) // RGB(9, 13, 22)
+		hBrush, _, _ := procCreateSolidBrush.Call(0x00151714) // RGB(20, 23, 21)
 		if hBrush != 0 && procSetClassLongPtrW.Find() == nil {
 			procSetClassLongPtrW.Call(hwnd, uintptr(^uint(9)), hBrush) // GCLP_HBRBACKGROUND = -10 = ^uint(9)
 		}
@@ -545,7 +545,7 @@ func CreateHiddenPopupWindow(title string, w, h int32) uintptr {
 
 	var hBrush uintptr
 	if procCreateSolidBrush.Find() == nil {
-		hBrush, _, _ = procCreateSolidBrush.Call(0x000C0A0A) // RGB(10, 10, 12)
+		hBrush, _, _ = procCreateSolidBrush.Call(0x00151714) // RGB(20, 23, 21)
 	}
 
 	wc := WNDCLASSEXW{

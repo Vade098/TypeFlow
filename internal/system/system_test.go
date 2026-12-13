@@ -388,6 +388,59 @@ func TestKeyboardHookTriggerDelimiterMode(t *testing.T) {
 	mu.Unlock()
 }
 
+func TestKeyboardHookWordBoundary(t *testing.T) {
+	var mu sync.Mutex
+	var matched []string
+
+	t1 := core.Template{ID: "t_kt", Title: "CT", Trigger: "кт", TriggerKey: "space"}
+	t2 := core.Template{ID: "t_inst", Title: "Instant", Trigger: "арт", TriggerKey: "instant"}
+
+	hook := NewKeyboardHook(
+		func() []core.Template { return []core.Template{t1, t2} },
+		func(tpl *core.Template, backspaces int) {
+			mu.Lock()
+			matched = append(matched, tpl.ID)
+			mu.Unlock()
+		},
+		nil,
+		false,
+		" ",
+	)
+	hook.SetActiveTemplates([]core.Template{t1, t2})
+	hook.Start()
+	defer hook.Stop()
+
+	// Typing "пункт " must NOT trigger "кт"
+	for _, ch := range "пункт " {
+		hook.AppendToBuffer(ch)
+		hook.CheckTriggers(ch)
+	}
+	// Typing "карт" must NOT trigger instant "арт"
+	for _, ch := range "карт" {
+		hook.AppendToBuffer(ch)
+		hook.CheckTriggers(ch)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if len(matched) != 0 {
+		mu.Unlock()
+		t.Fatalf("expected no match inside words, got %v", matched)
+	}
+	mu.Unlock()
+
+	// Typing " кт " SHOULD trigger "кт"
+	for _, ch := range " кт " {
+		hook.AppendToBuffer(ch)
+		hook.CheckTriggers(ch)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(matched) != 1 || matched[0] != "t_kt" {
+		t.Fatalf("expected standalone trigger t_kt to match, got %v", matched)
+	}
+}
+
 func TestKeyboardHookHotkeys(t *testing.T) {
 	var mu sync.Mutex
 	var hotkeyCalls []string

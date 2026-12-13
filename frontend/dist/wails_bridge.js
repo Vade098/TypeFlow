@@ -73,9 +73,47 @@
     api: apiProxy
   };
 
+  const VALID_THEMES = new Set([
+    'classic-dark',
+    'sage-dark',
+    'neutral-dark',
+    'classic-light',
+    'cream-light',
+    'neutral-light'
+  ]);
+
+  window.normalizeTypeFlowTheme = function(theme) {
+    if (theme === 'dark') return 'classic-dark';
+    if (theme === 'light') return 'classic-light';
+    return VALID_THEMES.has(theme) ? theme : 'classic-dark';
+  };
+
+  window.applyTypeFlowTheme = function(theme) {
+    const normalized = window.normalizeTypeFlowTheme(theme);
+    const mode = normalized.endsWith('-light') ? 'light' : 'dark';
+    window.__typeflowTheme = normalized;
+    document.documentElement.setAttribute('data-theme', normalized);
+    document.documentElement.setAttribute('data-theme-mode', mode);
+    const selectEl = document.getElementById('setting-theme-select');
+    if (selectEl) selectEl.value = normalized;
+    return normalized;
+  };
+
+  window.syncTypeFlowTheme = async function() {
+    try {
+      if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_settings === 'function') {
+        const s = await window.pywebview.api.get_settings();
+        window.applyTypeFlowTheme(s && s.theme ? s.theme : 'classic-dark');
+      }
+    } catch (e) {
+      console.debug('Theme sync skipped:', e);
+    }
+  };
+
   // Switch active mode view in DOM
   window.switchViewMode = function(mode, data) {
     window.currentMode = mode;
+    window.syncTypeFlowTheme();
 
     document.querySelectorAll('.typeflow-view').forEach(el => {
       if (el.id === `view-${mode}`) {
@@ -139,6 +177,12 @@
       if (typeof window.onFoldersShown === 'function') {
         window.onFoldersShown(data);
       }
+    } else if (mode === 'notice') {
+      if (titleText) titleText.textContent = 'TypeFlow';
+      if (badgeEl) badgeEl.style.display = 'none';
+      if (btnMin) btnMin.style.display = 'none';
+      if (btnMax) btnMax.style.display = 'none';
+      if (btnClose) btnClose.style.display = 'inline-flex';
     }
   };
 
@@ -177,6 +221,15 @@
         if (!headerArea || e.target.closest(interactiveSelector)) return;
         e.preventDefault();
         fetch('/api/window/drag', { method: 'POST', headers: popupHeaders() }).catch(() => {});
+      });
+      document.getElementById('btn-close-notice')?.addEventListener('click', () => {
+        fetch('/api/window/close', { method: 'POST', headers: popupHeaders() }).catch(() => {});
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && window.currentMode === 'notice') {
+          fetch('/api/window/close', { method: 'POST', headers: popupHeaders() }).catch(() => {});
+        }
       });
     }
 
@@ -237,6 +290,14 @@
         }
       });
 
+      window.addEventListener('typeflow:settings_updated', function(e) {
+        if (e.detail && e.detail.theme) {
+          window.applyTypeFlowTheme(e.detail.theme);
+        }
+      });
+
+      window.syncTypeFlowTheme();
+
       try {
         window.dispatchEvent(new CustomEvent('pywebviewready'));
       } catch (e) {
@@ -265,6 +326,14 @@
           window.showToast(payload.message, payload.type || 'info');
         }
       });
+
+      window.runtime.EventsOn('typeflow:settings_updated', function(payload) {
+        if (payload && payload.theme) {
+          window.applyTypeFlowTheme(payload.theme);
+        }
+      });
+
+      window.syncTypeFlowTheme();
 
       try {
         window.dispatchEvent(new CustomEvent('pywebviewready'));

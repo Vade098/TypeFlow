@@ -94,10 +94,38 @@
     return hasMod && hasKey;
   }
 
+  function stripRichTags(str) {
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/<\/?(b|strong|i|em|u)>/gi, '');
+  }
+
+  function renderSafeRichHtml(str) {
+    if (str === null || str === undefined) return '';
+    const tokens = [];
+    const text = String(str).replace(/<\/?(b|strong|i|em|u)>/gi, (m) => {
+      const idx = tokens.length;
+      const lower = m.toLowerCase();
+      let norm = lower;
+      if (lower === '<strong>') norm = '<b>';
+      else if (lower === '</strong>') norm = '</b>';
+      else if (lower === '<em>') norm = '<i>';
+      else if (lower === '</em>') norm = '</i>';
+      tokens.push(norm);
+      return `\u0000TF_TAG_${idx}\u0000`;
+    });
+    let escaped = escapeHtml(text);
+    tokens.forEach((tag, idx) => {
+      escaped = escaped.replace(`\u0000TF_TAG_${idx}\u0000`, tag);
+    });
+    return escaped;
+  }
+
   window.TypeFlowUtils = {
     EN_RU,
     RU_EN,
     escapeHtml,
+    stripRichTags,
+    renderSafeRichHtml,
     convertLayout,
     matchesSearchMultiWord,
     matchesSearch: matchesSearchMultiWord,

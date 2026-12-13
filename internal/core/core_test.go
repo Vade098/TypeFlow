@@ -587,12 +587,12 @@ func TestStorageSettingsAndStats(t *testing.T) {
 
 	// Default settings
 	settings, err := storage.LoadSettings()
-	if err != nil || settings.Theme != "light" || settings.FontSize != 14 {
+	if err != nil || settings.Theme != "classic-dark" || settings.FontSize != 14 {
 		t.Fatalf("default settings mismatch: %+v", settings)
 	}
 
 	// Update settings
-	settings.Theme = "dark"
+	settings.Theme = "cream-light"
 	settings.FontSize = 16
 	settings.DefaultPasteDelayMs = 45
 	settings.DefaultRestoreDelayMs = 210
@@ -601,7 +601,7 @@ func TestStorageSettingsAndStats(t *testing.T) {
 	}
 
 	reloaded, _ := storage.LoadSettings()
-	if reloaded.Theme != "dark" || reloaded.FontSize != 16 ||
+	if reloaded.Theme != "cream-light" || reloaded.FontSize != 16 ||
 		reloaded.DefaultPasteDelayMs != 45 || reloaded.DefaultRestoreDelayMs != 210 {
 		t.Fatalf("reloaded settings mismatch: %+v", reloaded)
 	}

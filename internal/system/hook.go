@@ -428,6 +428,21 @@ func (h *KeyboardHook) CheckTriggers(lastRune rune) {
 	h.checkTriggers(lastRune, false)
 }
 
+// isWordBoundaryBeforeTrigger prevents triggers from firing inside a word
+// (e.g., typing "пункт " will not fire a "кт" trigger, while " кт " or ";бца" will).
+func isWordBoundaryBeforeTrigger(buf []rune, triggerStartIdx int) bool {
+	if triggerStartIdx <= 0 || triggerStartIdx >= len(buf) {
+		return true
+	}
+	firstRune := buf[triggerStartIdx]
+	if !unicode.IsLetter(firstRune) && !unicode.IsDigit(firstRune) {
+		// Triggers starting with explicit punctuation (e.g. ";бца", ".кт") are intentional prefixes.
+		return true
+	}
+	prevRune := buf[triggerStartIdx-1]
+	return !unicode.IsLetter(prevRune) && !unicode.IsDigit(prevRune)
+}
+
 func (h *KeyboardHook) checkTriggers(lastRune rune, suppressTriggerKey bool) bool {
 	cache := h.cache.Load()
 	if cache == nil || len(cache.Triggers) == 0 {
@@ -448,7 +463,11 @@ func (h *KeyboardHook) checkTriggers(lastRune rune, suppressTriggerKey bool) boo
 	// 1. Delimiter / Specific TriggerKey mode
 	for _, length := range cache.Lengths {
 		if len(buf) >= length+1 {
-			candidate := string(buf[len(buf)-1-length : len(buf)-1])
+			startIdx := len(buf) - 1 - length
+			if !isWordBoundaryBeforeTrigger(buf, startIdx) {
+				continue
+			}
+			candidate := string(buf[startIdx : len(buf)-1])
 			candidateLower := strings.ToLower(candidate)
 			if tpl, ok := cache.Triggers[candidateLower]; ok {
 				tKey := strings.ToLower(strings.TrimSpace(tpl.TriggerKey))
@@ -489,7 +508,11 @@ func (h *KeyboardHook) checkTriggers(lastRune rune, suppressTriggerKey bool) boo
 	// 2. Instant mode (erases length)
 	for _, length := range cache.Lengths {
 		if len(buf) >= length {
-			candidate := string(buf[len(buf)-length:])
+			startIdx := len(buf) - length
+			if !isWordBoundaryBeforeTrigger(buf, startIdx) {
+				continue
+			}
+			candidate := string(buf[startIdx:])
 			candidateLower := strings.ToLower(candidate)
 			if tpl, ok := cache.Triggers[candidateLower]; ok {
 				tKey := strings.ToLower(strings.TrimSpace(tpl.TriggerKey))

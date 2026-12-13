@@ -51,20 +51,20 @@
       if (s) {
         const pasteEl = document.getElementById('setting-paste-delay');
         const restoreEl = document.getElementById('setting-restore-delay');
-        const optInst = document.getElementById('opt-instant');
-        const optDelim = document.getElementById('opt-delimiters');
         const bkEnabled = document.getElementById('setting-backup-enabled');
         const bkDays = document.getElementById('setting-backup-keep-days');
         const hkSearch = document.getElementById('setting-hotkey-search');
         const hkCapture = document.getElementById('setting-hotkey-capture');
         const hkFolders = document.getElementById('setting-hotkey-folders');
+        const themeSel = document.getElementById('setting-theme-select');
 
+        if (themeSel) {
+          themeSel.value = typeof window.normalizeTypeFlowTheme === 'function'
+            ? window.normalizeTypeFlowTheme(s.theme)
+            : (s.theme || 'classic-dark');
+        }
         if (pasteEl) pasteEl.value = s.paste_delay_ms || 15;
         if (restoreEl) restoreEl.value = s.restore_delay_ms || 120;
-        if (s.instant_mode !== undefined && optInst && optDelim) {
-          optInst.checked = s.instant_mode;
-          optDelim.checked = !s.instant_mode;
-        }
         if (bkEnabled) bkEnabled.checked = s.backup_enabled !== false;
         if (bkDays) bkDays.value = s.backup_keep_days > 0 ? s.backup_keep_days : 7;
         if (hkSearch) hkSearch.value = s.hotkey_search || 'Alt+Space';
@@ -85,24 +85,32 @@
 
     const pasteDelay = parseInt(document.getElementById('setting-paste-delay')?.value, 10) || 15;
     const restoreDelay = parseInt(document.getElementById('setting-restore-delay')?.value, 10) || 120;
-    const instantMode = !!document.getElementById('opt-instant')?.checked;
     const backupEnabled = !!document.getElementById('setting-backup-enabled')?.checked;
     const backupKeepDays = Math.max(1, parseInt(document.getElementById('setting-backup-keep-days')?.value, 10) || 7);
     const hotkeySearch = document.getElementById('setting-hotkey-search')?.value.trim() || 'Alt+Space';
     const hotkeyCapture = document.getElementById('setting-hotkey-capture')?.value.trim() || 'Ctrl+Alt+S';
     const hotkeyFolders = document.getElementById('setting-hotkey-folders')?.value.trim() || 'Ctrl+Alt+F';
+    const rawTheme = document.getElementById('setting-theme-select')?.value || 'classic-dark';
+    const theme = typeof window.normalizeTypeFlowTheme === 'function'
+      ? window.normalizeTypeFlowTheme(rawTheme)
+      : rawTheme;
+
+    if (typeof window.applyTypeFlowTheme === 'function') {
+      window.applyTypeFlowTheme(theme);
+    }
 
     if (window.pywebview && window.pywebview.api) {
-      await window.pywebview.api.save_settings({
+      const existing = (await window.pywebview.api.get_settings()) || {};
+      await window.pywebview.api.save_settings(Object.assign({}, existing, {
+        theme: theme,
         paste_delay_ms: pasteDelay,
         restore_delay_ms: restoreDelay,
-        instant_mode: instantMode,
         backup_enabled: backupEnabled,
         backup_keep_days: backupKeepDays,
         hotkey_search: hotkeySearch,
         hotkey_capture: hotkeyCapture,
         hotkey_folders: hotkeyFolders
-      });
+      }));
       if (typeof window.showToast === 'function') {
         window.showToast('Настройки сохранены', 'success');
       }
@@ -160,6 +168,11 @@
   }
 
   function initSettingsAndTrash() {
+    document.getElementById('setting-theme-select')?.addEventListener('change', (e) => {
+      if (typeof window.applyTypeFlowTheme === 'function') {
+        window.applyTypeFlowTheme(e.target.value);
+      }
+    });
     ['setting-hotkey-search', 'setting-hotkey-capture', 'setting-hotkey-folders'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', validateSettingsHotkeys);
     });

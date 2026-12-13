@@ -171,6 +171,7 @@ export namespace core {
 	    enabled: boolean;
 	    sort_order: number;
 	    trigger_key?: string;
+	    collapsed_by_default?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Folder(source);
@@ -184,9 +185,34 @@ export namespace core {
 	        this.enabled = source["enabled"];
 	        this.sort_order = source["sort_order"];
 	        this.trigger_key = source["trigger_key"];
+	        this.collapsed_by_default = source["collapsed_by_default"];
 	    }
 	}
 	
+	export class Note {
+	    id: string;
+	    title: string;
+	    content: string;
+	    tags: string[];
+	    images: string[];
+	    created_at: string;
+	    updated_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Note(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.content = source["content"];
+	        this.tags = source["tags"];
+	        this.images = source["images"];
+	        this.created_at = source["created_at"];
+	        this.updated_at = source["updated_at"];
+	    }
+	}
 	
 	export class ScaleCriterionOption {
 	    label: string;
@@ -314,6 +340,7 @@ export namespace core {
 	    hotkey_folders: string;
 	    backup_enabled: boolean;
 	    backup_keep_days: number;
+	    disable_telemetry_tips: boolean;
 	    close_after_insert: boolean;
 	    instant_mode: boolean;
 	    paste_delay_ms: number;
@@ -339,6 +366,7 @@ export namespace core {
 	        this.hotkey_folders = source["hotkey_folders"];
 	        this.backup_enabled = source["backup_enabled"];
 	        this.backup_keep_days = source["backup_keep_days"];
+	        this.disable_telemetry_tips = source["disable_telemetry_tips"];
 	        this.close_after_insert = source["close_after_insert"];
 	        this.instant_mode = source["instant_mode"];
 	        this.paste_delay_ms = source["paste_delay_ms"];

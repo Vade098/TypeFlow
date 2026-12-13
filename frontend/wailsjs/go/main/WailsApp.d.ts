@@ -18,6 +18,8 @@ export function DeleteFolder(arg1:string):Promise<boolean>;
 
 export function DeleteFolderAdvanced(arg1:string,arg2:boolean,arg3:string):Promise<boolean>;
 
+export function DeleteNote(arg1:string):Promise<boolean>;
+
 export function DeleteScalePreset(arg1:string):Promise<boolean>;
 
 export function DeleteTemplate(arg1:string):Promise<boolean>;
@@ -37,6 +39,10 @@ export function GetCurrentTriggerTemplate():Promise<core.Template>;
 export function GetFolders():Promise<Array<core.Folder>>;
 
 export function GetInitialData():Promise<{[key: string]: any}>;
+
+export function GetNoteImageDataURL(arg1:string):Promise<string>;
+
+export function GetNotes():Promise<Array<core.Note>>;
 
 export function GetScalePresets():Promise<Array<core.ScalePreset>>;
 
@@ -90,11 +96,17 @@ export function SaveCalcPreset(arg1:core.CalcPreset):Promise<core.CalcPreset>;
 
 export function SaveFolder(arg1:core.Folder):Promise<core.Folder>;
 
+export function SaveNote(arg1:core.Note):Promise<core.Note>;
+
+export function SaveNoteImage(arg1:string,arg2:string):Promise<string>;
+
 export function SaveScalePreset(arg1:core.ScalePreset):Promise<core.ScalePreset>;
 
 export function SaveSettings(arg1:core.Settings):Promise<boolean>;
 
 export function SaveTemplate(arg1:core.Template):Promise<core.Template>;
+
+export function SetFolderCollapsedByDefault(arg1:string,arg2:boolean):Promise<boolean>;
 
 export function SetFolderTriggerKey(arg1:string,arg2:string):Promise<number>;
 

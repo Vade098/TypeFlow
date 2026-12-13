@@ -5,6 +5,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"typeflow/internal/core"
 )
 
 var (
@@ -16,13 +18,32 @@ var (
 	procIsClipboardFormatAvailable = modUser32.NewProc("IsClipboardFormatAvailable")
 	procCountClipboardFormats      = modUser32.NewProc("CountClipboardFormats")
 	procEnumClipboardFormats       = modUser32.NewProc("EnumClipboardFormats")
+	procRegisterClipboardFormatW   = modUser32.NewProc("RegisterClipboardFormatW")
 
 	procGlobalAlloc  = modKernel32.NewProc("GlobalAlloc")
 	procGlobalLock   = modKernel32.NewProc("GlobalLock")
 	procGlobalUnlock = modKernel32.NewProc("GlobalUnlock")
 	procGlobalFree   = modKernel32.NewProc("GlobalFree")
 	procGlobalSize   = modKernel32.NewProc("GlobalSize")
+
+	cfHTMLFormat uintptr
+	cfRTFFormat  uintptr
+	cfOnce       sync.Once
 )
+
+func getRichClipboardFormats() (htmlFmt, rtfFmt uintptr) {
+	cfOnce.Do(func() {
+		if p, err := syscall.UTF16PtrFromString("HTML Format"); err == nil {
+			ret, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(p)))
+			cfHTMLFormat = ret
+		}
+		if p, err := syscall.UTF16PtrFromString("Rich Text Format"); err == nil {
+			ret, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(p)))
+			cfRTFFormat = ret
+		}
+	})
+	return cfHTMLFormat, cfRTFFormat
+}
 
 const (
 	CF_UNICODETEXT = 13
@@ -135,6 +156,95 @@ func (cm *ClipboardManager) SetText(text string) bool {
 	}
 
 	// Ownership transferred to Windows clipboard
+	return true
+}
+
+// SetFormattedOrPlainText writes plain Unicode text and, if formatting tags are present,
+// also writes CF_HTML and CF_RTF to the Windows clipboard.
+func (cm *ClipboardManager) SetFormattedOrPlainText(text string) bool {
+	if core.HasRichFormatting(text) {
+		return cm.SetRichText(
+			core.StripRichFormatting(text),
+			core.RichTextToCFHTML(text),
+			core.RichTextToRTF(text),
+		)
+	}
+	return cm.SetText(text)
+}
+
+func allocClipboardBytes(data []byte) uintptr {
+	hMem, _, _ := procGlobalAlloc.Call(GMEM_MOVEABLE, uintptr(len(data)))
+	if hMem == 0 {
+		return 0
+	}
+	pMem, _, _ := procGlobalLock.Call(hMem)
+	if pMem == 0 {
+		procGlobalFree.Call(hMem)
+		return 0
+	}
+	dst := unsafe.Slice((*byte)(unsafe.Pointer(pMem)), len(data))
+	copy(dst, data)
+	procGlobalUnlock.Call(hMem)
+	return hMem
+}
+
+// SetRichText sets Unicode plain text, CF_HTML, and CF_RTF simultaneously on the Windows clipboard
+// so target apps (RIS/РРИС, Word, browsers, plain editors) each pick their best supported format.
+func (cm *ClipboardManager) SetRichText(plain, cfHTML, rtf string) bool {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	utf16Slice, err := syscall.UTF16FromString(plain)
+	if err != nil {
+		return false
+	}
+
+	byteLen := uintptr(len(utf16Slice) * 2)
+	hPlain, _, _ := procGlobalAlloc.Call(GMEM_MOVEABLE, byteLen)
+	if hPlain == 0 {
+		return false
+	}
+	pPlain, _, _ := procGlobalLock.Call(hPlain)
+	if pPlain == 0 {
+		procGlobalFree.Call(hPlain)
+		return false
+	}
+	dstPlain := (*[1 << 28]uint16)(unsafe.Pointer(pPlain))
+	copy(dstPlain[:len(utf16Slice)], utf16Slice)
+	procGlobalUnlock.Call(hPlain)
+
+	htmlFmt, rtfFmt := getRichClipboardFormats()
+
+	if !cm.openClipboard() {
+		procGlobalFree.Call(hPlain)
+		return false
+	}
+	defer procCloseClipboard.Call()
+
+	procEmptyClipboard.Call()
+	if ret, _, _ := procSetClipboardData.Call(CF_UNICODETEXT, hPlain); ret == 0 {
+		procGlobalFree.Call(hPlain)
+		return false
+	}
+
+	if htmlFmt != 0 && cfHTML != "" {
+		htmlBytes := append([]byte(cfHTML), 0)
+		if hHTML := allocClipboardBytes(htmlBytes); hHTML != 0 {
+			if ret, _, _ := procSetClipboardData.Call(htmlFmt, hHTML); ret == 0 {
+				procGlobalFree.Call(hHTML)
+			}
+		}
+	}
+
+	if rtfFmt != 0 && rtf != "" {
+		rtfBytes := append([]byte(rtf), 0)
+		if hRTF := allocClipboardBytes(rtfBytes); hRTF != 0 {
+			if ret, _, _ := procSetClipboardData.Call(rtfFmt, hRTF); ret == 0 {
+				procGlobalFree.Call(hRTF)
+			}
+		}
+	}
+
 	return true
 }
 
@@ -285,8 +395,18 @@ func (cm *ClipboardManager) PasteText(text string, restore bool, restoreDelayMs,
 		}
 	}
 
-	if !cm.SetText(text) {
-		return false
+	plainText := text
+	if core.HasRichFormatting(text) {
+		plainText = core.StripRichFormatting(text)
+		cfHTML := core.RichTextToCFHTML(text)
+		rtf := core.RichTextToRTF(text)
+		if !cm.SetRichText(plainText, cfHTML, rtf) {
+			return false
+		}
+	} else {
+		if !cm.SetText(plainText) {
+			return false
+		}
 	}
 
 	if pDelay > 0 {
@@ -302,7 +422,7 @@ func (cm *ClipboardManager) PasteText(text string, restore bool, restoreDelayMs,
 
 		// Only restore/clear if clipboard still contains what this app copied.
 		curText, hasCur := cm.GetText()
-		if !hasCur || curText != text {
+		if !hasCur || curText != plainText {
 			return true
 		}
 

@@ -34,6 +34,10 @@ export function DeleteFolderAdvanced(arg1, arg2, arg3) {
   return window['go']['main']['WailsApp']['DeleteFolderAdvanced'](arg1, arg2, arg3);
 }
 
+export function DeleteNote(arg1) {
+  return window['go']['main']['WailsApp']['DeleteNote'](arg1);
+}
+
 export function DeleteScalePreset(arg1) {
   return window['go']['main']['WailsApp']['DeleteScalePreset'](arg1);
 }
@@ -72,6 +76,14 @@ export function GetFolders() {
 
 export function GetInitialData() {
   return window['go']['main']['WailsApp']['GetInitialData']();
+}
+
+export function GetNoteImageDataURL(arg1) {
+  return window['go']['main']['WailsApp']['GetNoteImageDataURL'](arg1);
+}
+
+export function GetNotes() {
+  return window['go']['main']['WailsApp']['GetNotes']();
 }
 
 export function GetScalePresets() {
@@ -178,6 +190,14 @@ export function SaveFolder(arg1) {
   return window['go']['main']['WailsApp']['SaveFolder'](arg1);
 }
 
+export function SaveNote(arg1) {
+  return window['go']['main']['WailsApp']['SaveNote'](arg1);
+}
+
+export function SaveNoteImage(arg1, arg2) {
+  return window['go']['main']['WailsApp']['SaveNoteImage'](arg1, arg2);
+}
+
 export function SaveScalePreset(arg1) {
   return window['go']['main']['WailsApp']['SaveScalePreset'](arg1);
 }
@@ -188,6 +208,10 @@ export function SaveSettings(arg1) {
 
 export function SaveTemplate(arg1) {
   return window['go']['main']['WailsApp']['SaveTemplate'](arg1);
+}
+
+export function SetFolderCollapsedByDefault(arg1, arg2) {
+  return window['go']['main']['WailsApp']['SetFolderCollapsedByDefault'](arg1, arg2);
 }
 
 export function SetFolderTriggerKey(arg1, arg2) {

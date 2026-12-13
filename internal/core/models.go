@@ -8,12 +8,24 @@ import (
 
 // Folder represents a folder in the template hierarchy.
 type Folder struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	ParentID   *string `json:"parent_id"` // can be null
-	Enabled    bool    `json:"enabled"`
-	SortOrder  int     `json:"sort_order"`
-	TriggerKey string  `json:"trigger_key,omitempty"`
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	ParentID           *string `json:"parent_id"` // can be null
+	Enabled            bool    `json:"enabled"`
+	SortOrder          int     `json:"sort_order"`
+	TriggerKey         string  `json:"trigger_key,omitempty"`
+	CollapsedByDefault bool    `json:"collapsed_by_default,omitempty"`
+}
+
+// Note represents a user note with optional images and search tags.
+type Note struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Content   string   `json:"content"`
+	Tags      []string `json:"tags"`
+	Images    []string `json:"images"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 // Option represents a choice in a radio block.
@@ -174,6 +186,7 @@ type Settings struct {
 	HotkeyFolders         string          `json:"hotkey_folders"`
 	BackupEnabled         bool            `json:"backup_enabled"`
 	BackupKeepDays        int             `json:"backup_keep_days"`
+	DisableTelemetryTips  bool            `json:"disable_telemetry_tips"`
 	CloseAfterInsert      bool            `json:"close_after_insert"`
 	InstantMode           bool            `json:"instant_mode"`
 	DefaultPasteDelayMs   int             `json:"paste_delay_ms"`
@@ -189,7 +202,7 @@ type Settings struct {
 // DefaultSettings returns settings initialized with standard defaults.
 func DefaultSettings() Settings {
 	return Settings{
-		Theme:                 "light",
+		Theme:                 "classic-dark",
 		FontSize:              14,
 		HotkeyToggle:          "Ctrl+Space",
 		HotkeySearch:          "Alt+Space",

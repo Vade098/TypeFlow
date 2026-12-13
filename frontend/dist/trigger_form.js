@@ -768,7 +768,7 @@ async function updateLivePreview(triggeredBlockId = null) {
   try {
     const rendered = await window.pywebview.api.render_template_preview(currentTemplate.blocks, formValues);
     const counterEl = document.getElementById('form-preview-counter');
-    if (counterEl) counterEl.innerText = `${rendered.length} симв.`;
+    if (counterEl) counterEl.innerText = `${window.TypeFlowUtils.stripRichTags(rendered).length} симв.`;
 
     const box = document.getElementById('live-preview-box');
     if (!box) return;
@@ -779,7 +779,7 @@ async function updateLivePreview(triggeredBlockId = null) {
     newLines.forEach((lineText, idx) => {
       const lineDiv = document.createElement('div');
       lineDiv.className = 'preview-line';
-      lineDiv.innerText = lineText || ' ';
+      lineDiv.innerHTML = lineText ? window.TypeFlowUtils.renderSafeRichHtml(lineText) : '&nbsp;';
 
       // Highlight line if it differs from previous render
       const prevLine = previousPreviewLines[idx];
@@ -888,13 +888,27 @@ async function cancelForm() {
 }
 
 // Theme handling
-function toggleTheme() {
-  currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', currentTheme);
-  const icon = document.getElementById('form-theme-icon');
-  if (icon) {
-    icon.setAttribute('data-icon', currentTheme === 'dark' ? 'sun' : 'moon');
-    renderIcons();
+async function toggleTheme() {
+  const active = document.documentElement.getAttribute('data-theme') || currentTheme || 'dark';
+  currentTheme = active === 'dark' ? 'light' : 'dark';
+  if (typeof window.applyTypeFlowTheme === 'function') {
+    window.applyTypeFlowTheme(currentTheme);
+  } else {
+    document.documentElement.setAttribute('data-theme', currentTheme);
+    const icon = document.getElementById('form-theme-icon');
+    if (icon) {
+      icon.setAttribute('data-icon', currentTheme === 'dark' ? 'sun' : 'moon');
+      renderIcons();
+    }
+  }
+  if (window.pywebview && window.pywebview.api) {
+    try {
+      const settings = (await window.pywebview.api.get_settings()) || {};
+      settings.theme = currentTheme;
+      await window.pywebview.api.save_settings(settings);
+    } catch (e) {
+      console.debug('Error saving theme from form:', e);
+    }
   }
 }
 

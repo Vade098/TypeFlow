@@ -30,6 +30,7 @@ type WailsApp struct {
 	currentTriggerTemplate *core.Template
 	isModal                bool
 	isQuitting             atomic.Bool
+	sessionInserts         atomic.Int64
 	currentMode            string
 	lastMode               string
 	launchedFromMain       bool
@@ -94,7 +95,16 @@ func NewWailsApp() *WailsApp {
 		})
 	}
 
+	// Connect template expansion callback for session insert counter
+	sysApp.Engine.OnTemplateExpanded = func(t *core.Template, renderedText string) {
+		app.onTemplateInserted()
+	}
+
 	return app
+}
+
+func (a *WailsApp) onTemplateInserted() {
+	a.sessionInserts.Add(1)
 }
 
 func (a *WailsApp) startup(ctx context.Context) {
@@ -459,6 +469,29 @@ func (a *WailsApp) DeleteFolderAdvanced(id string, deleteTemplates bool, moveToF
 	return true, nil
 }
 
+// SetFolderCollapsedByDefault sets collapsed_by_default on a single folder (root or subfolder).
+func (a *WailsApp) SetFolderCollapsedByDefault(folderID string, collapsed bool) (bool, error) {
+	folders, err := a.storage.LoadFolders()
+	if err != nil {
+		return false, err
+	}
+	found := false
+	for i := range folders {
+		if folders[i].ID == folderID {
+			folders[i].CollapsedByDefault = collapsed
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, fmt.Errorf("folder not found: %s", folderID)
+	}
+	if err := a.storage.SaveFolders(folders); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (a *WailsApp) ToggleFolder(id string, enabled bool) (bool, error) {
 	folders, err := a.storage.LoadFolders()
 	if err != nil {
@@ -690,7 +723,7 @@ func (a *WailsApp) OpenTriggerForm(templateID string) bool {
 	go func() {
 		res := a.popup.ShowTriggerFormModal(tpl, targetHwnd)
 		if res != nil {
-			a.systemApp.ClipboardManager.SetText(*res)
+			a.systemApp.ClipboardManager.SetFormattedOrPlainText(*res)
 			a.emitEvent("typeflow:toast", map[string]any{
 				"message": "Результат скопирован в буфер обмена",
 				"type":    "success",
@@ -753,6 +786,7 @@ func (a *WailsApp) LaunchPaletteTemplate(templateID string) bool {
 					a.systemApp.ClipboardManager.DefaultPasteDelayMs,
 				)
 				_ = a.storage.RecordUsage(tpl.ID)
+				a.onTemplateInserted()
 			}
 		}()
 	} else {
@@ -769,6 +803,7 @@ func (a *WailsApp) LaunchPaletteTemplate(templateID string) bool {
 			a.systemApp.ClipboardManager.DefaultPasteDelayMs,
 		)
 		_ = a.storage.RecordUsage(tpl.ID)
+		a.onTemplateInserted()
 	}
 	return true
 }
@@ -883,6 +918,7 @@ func (a *WailsApp) SaveSettings(settings core.Settings) (bool, error) {
 		a.systemApp.Engine.Delimiters = settings.Delimiters
 	}
 	a.systemApp.Engine.ReloadTemplates()
+	a.emitEvent("typeflow:settings_updated", settings)
 	return true, nil
 }
 
@@ -990,7 +1026,7 @@ func (a *WailsApp) OpenPhraseFileDialog() (map[string]string, error) {
 }
 
 func (a *WailsApp) CopyToClipboard(text string) bool {
-	return a.systemApp.ClipboardManager.SetText(text)
+	return a.systemApp.ClipboardManager.SetFormattedOrPlainText(text)
 }
 
 func (a *WailsApp) PasteText(text string, targetHwnd uintptr) bool {
@@ -1003,4 +1039,38 @@ func (a *WailsApp) PasteText(text string, targetHwnd uintptr) bool {
 		a.systemApp.ClipboardManager.DefaultRestoreDelayMs,
 		a.systemApp.ClipboardManager.DefaultPasteDelayMs,
 	)
+}
+
+// ----------------------------------------------------
+// Notes & Note Images API
+// ----------------------------------------------------
+
+func (a *WailsApp) GetNotes() ([]core.Note, error) {
+	return a.storage.LoadNotes()
+}
+
+func (a *WailsApp) SaveNote(note core.Note) (core.Note, error) {
+	saved, err := a.storage.SaveNote(note)
+	if err != nil {
+		return core.Note{}, err
+	}
+	a.emitEvent("typeflow:notes_updated", saved)
+	return saved, nil
+}
+
+func (a *WailsApp) DeleteNote(id string) (bool, error) {
+	ok, err := a.storage.DeleteNote(id)
+	if err != nil {
+		return false, err
+	}
+	a.emitEvent("typeflow:notes_updated", id)
+	return ok, nil
+}
+
+func (a *WailsApp) SaveNoteImage(filename, base64Data string) (string, error) {
+	return a.storage.SaveNoteImage(filename, base64Data)
+}
+
+func (a *WailsApp) GetNoteImageDataURL(filename string) (string, error) {
+	return a.storage.GetNoteImageDataURL(filename)
 }

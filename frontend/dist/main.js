@@ -7,9 +7,10 @@
 let folders = [];
 let templates = [];
 let selectedTemplateId = null;
-let currentTheme = 'dark';
+let currentTheme = 'classic-dark';
 let isPaused = false;
 let folderCollapsedState = {};
+let folderCollapsedInitialized = false;
 let draggedTreeItem = null;
 
 // Shared utilities from utils.js
@@ -17,6 +18,8 @@ const {
   EN_RU,
   RU_EN,
   escapeHtml,
+  stripRichTags,
+  renderSafeRichHtml,
   convertLayout,
   matchesSearchMultiWord,
   matchesSearch,
@@ -94,21 +97,10 @@ function showToast(message, type = 'info') {
 
 // Theme handling
 function applyTheme(theme) {
-  currentTheme = theme;
-  document.documentElement.setAttribute('data-theme', theme);
-  const themeIcon = document.getElementById('theme-icon');
-  if (themeIcon) {
-    themeIcon.setAttribute('data-icon', theme === 'dark' ? 'sun' : 'moon');
-    renderIcons();
-  }
-}
-
-function toggleTheme() {
-  const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-  applyTheme(newTheme);
-  if (window.pywebview && window.pywebview.api) {
-    window.pywebview.api.save_settings({ theme: newTheme });
-  }
+  const normalized = (typeof window.applyTypeFlowTheme === 'function')
+    ? window.applyTypeFlowTheme(theme)
+    : (theme || 'classic-dark');
+  currentTheme = normalized;
 }
 
 // Status handling
@@ -145,6 +137,14 @@ async function loadData() {
     const res = await window.pywebview.api.get_initial_data();
     folders = res.folders || [];
     templates = res.templates || [];
+    if (!folderCollapsedInitialized) {
+      folderCollapsedInitialized = true;
+      folders.forEach(f => {
+        if (f && f.collapsed_by_default) {
+          folderCollapsedState[f.id] = true;
+        }
+      });
+    }
     isPaused = res.status ? res.status.is_paused : false;
     updateStatusUI(isPaused);
 
@@ -423,6 +423,10 @@ function showContextMenu(e, type, id) {
       <div class="context-menu-item" data-action="cm-folder-trigger-key">
         <span class="btn-icon-slot" data-icon="command"></span>
         <span>Клавиша триггера для папки...</span>
+      </div>
+      <div class="context-menu-item" data-action="cm-toggle-collapsed-default">
+        <span class="btn-icon-slot" data-icon="${f && f.collapsed_by_default ? 'check' : 'chevronsUp'}"></span>
+        <span>${f && f.collapsed_by_default ? 'Всегда сворачивать при старте ✓' : 'Всегда сворачивать при старте'}</span>
       </div>
       <div class="context-menu-divider"></div>
       <div class="context-menu-item danger" data-action="cm-delete-folder">
@@ -1335,8 +1339,13 @@ function insertFragmentIntoCanvas(resolvedItems) {
 
 function updatePasteTagButtonState() {
   const btn = document.getElementById('btn-paste-tag');
+  const div = document.getElementById('paste-tag-divider');
   if (btn) {
     btn.disabled = !copiedTagConfig;
+    btn.style.display = copiedTagConfig ? 'inline-flex' : 'none';
+  }
+  if (div) {
+    div.style.display = copiedTagConfig ? 'block' : 'none';
   }
 }
 
@@ -2009,13 +2018,42 @@ function serializeEditorToBlocks() {
       } else if (node.tagName === 'BR') {
         textAccumulator += '\n';
       } else {
-        const isBlock = ['DIV', 'P', 'LI'].includes(node.tagName);
+        const tag = node.tagName;
+        const isBlock = ['DIV', 'P', 'LI'].includes(tag);
         if (isBlock && textAccumulator.length > 0 && !textAccumulator.endsWith('\n')) {
           textAccumulator += '\n';
         }
+        let openTag = '';
+        let closeTag = '';
+        if (tag === 'B' || tag === 'STRONG') {
+          openTag = '<b>';
+          closeTag = '</b>';
+        } else if (tag === 'I' || tag === 'EM') {
+          openTag = '<i>';
+          closeTag = '</i>';
+        } else if (tag === 'U') {
+          openTag = '<u>';
+          closeTag = '</u>';
+        } else if (tag === 'SPAN' && node.style) {
+          const fw = node.style.fontWeight;
+          if (fw === 'bold' || parseInt(fw, 10) >= 600) {
+            openTag += '<b>';
+            closeTag = '</b>' + closeTag;
+          }
+          if (node.style.fontStyle === 'italic') {
+            openTag += '<i>';
+            closeTag = '</i>' + closeTag;
+          }
+          if ((node.style.textDecoration || '').includes('underline')) {
+            openTag += '<u>';
+            closeTag = '</u>' + closeTag;
+          }
+        }
+        textAccumulator += openTag;
         for (const child of node.childNodes) {
           processNode(child);
         }
+        textAccumulator += closeTag;
         if (isBlock && !textAccumulator.endsWith('\n')) {
           textAccumulator += '\n';
         }
@@ -2042,6 +2080,7 @@ function updateEditorCharCount() {
 
 // Update live preview of final report text
 let previewDebounceTimer = null;
+let lastRenderedPreviewRaw = '';
 
 function updateLivePreview() {
   window.updateLivePreview = updateLivePreview;
@@ -2091,10 +2130,11 @@ function updateLivePreview() {
       });
 
       const rendered = await window.pywebview.api.render_template_preview(blocks, sampleValues);
+      lastRenderedPreviewRaw = rendered || '';
       const previewBox = document.getElementById('main-preview-text');
       const previewCount = document.getElementById('preview-chars-count');
-      if (previewBox) previewBox.innerText = rendered;
-      if (previewCount) previewCount.innerText = `${rendered.length} симв.`;
+      if (previewBox) previewBox.innerHTML = renderSafeRichHtml(rendered);
+      if (previewCount) previewCount.innerText = `${stripRichTags(rendered).length} симв.`;
     } catch (err) {
       console.error('Live preview error:', err);
     }
@@ -2225,17 +2265,19 @@ function openTagInspector(blockId) {
   // Common properties
   document.getElementById('prop-label').value = block.label || '';
   document.getElementById('prop-id').value = block.id || '';
-  const propDefGroup = document.getElementById('prop-default-group');
-  const propDefInput = document.getElementById('prop-default');
-  if (block.type === 'radio') {
-    if (propDefGroup) propDefGroup.style.display = 'none';
-  } else {
-    if (propDefGroup) propDefGroup.style.display = '';
-    if (propDefInput) propDefInput.value = block.default ?? '';
-  }
   document.getElementById('prop-required').checked = Boolean(block.required);
   document.getElementById('prop-prefix').value = block.prefix || '';
   document.getElementById('prop-suffix').value = block.suffix || '';
+
+  // Keep relation and extra sections collapsed by default on tag selection
+  const relDetails = document.getElementById('inspector-relation-details');
+  if (relDetails) relDetails.open = false;
+  const extraDetails = document.getElementById('inspector-extra-details');
+  if (extraDetails) extraDetails.open = false;
+  const relBadge = document.getElementById('inspector-relation-badge');
+  if (relBadge) {
+    relBadge.style.display = (block.show_if && block.show_if.field_id) ? 'inline-flex' : 'none';
+  }
 
   // Conditional Visibility ("Показывать только если...")
   const parentSelect = document.getElementById('prop-show-if-parent');
@@ -2555,6 +2597,137 @@ function renderShowIfValueControl(parentId, showIfOrValue) {
 
 // Render Radio options table
 let editingRadioOptionState = null;
+const radioOutputHistory = { stack: [], index: -1 };
+
+function updateRadioOutputUndoRedoButtons() {
+  const undoBtn = document.getElementById('btn-radio-output-undo');
+  const redoBtn = document.getElementById('btn-radio-output-redo');
+  if (undoBtn) undoBtn.disabled = radioOutputHistory.index <= 0;
+  if (redoBtn) redoBtn.disabled = radioOutputHistory.index < 0 || radioOutputHistory.index >= radioOutputHistory.stack.length - 1;
+}
+
+function resetRadioOutputHistory(initialValue) {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  radioOutputHistory.stack = [{
+    value: initialValue || '',
+    start: textarea ? textarea.selectionStart : 0,
+    end: textarea ? textarea.selectionEnd : 0
+  }];
+  radioOutputHistory.index = 0;
+  updateRadioOutputUndoRedoButtons();
+}
+
+function recordRadioOutputHistory() {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea) return;
+  const entry = {
+    value: textarea.value,
+    start: textarea.selectionStart,
+    end: textarea.selectionEnd
+  };
+  const current = radioOutputHistory.stack[radioOutputHistory.index];
+  if (current && current.value === entry.value) return;
+  if (radioOutputHistory.index < radioOutputHistory.stack.length - 1) {
+    radioOutputHistory.stack = radioOutputHistory.stack.slice(0, radioOutputHistory.index + 1);
+  }
+  radioOutputHistory.stack.push(entry);
+  if (radioOutputHistory.stack.length > 100) {
+    radioOutputHistory.stack.shift();
+  }
+  radioOutputHistory.index = radioOutputHistory.stack.length - 1;
+  updateRadioOutputUndoRedoButtons();
+}
+
+function undoRadioOutput() {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea || radioOutputHistory.index <= 0) return;
+  radioOutputHistory.index -= 1;
+  const entry = radioOutputHistory.stack[radioOutputHistory.index];
+  textarea.value = entry.value;
+  textarea.focus();
+  textarea.setSelectionRange(entry.start, entry.end);
+  updateRadioOutputUndoRedoButtons();
+}
+
+function redoRadioOutput() {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea || radioOutputHistory.index >= radioOutputHistory.stack.length - 1) return;
+  radioOutputHistory.index += 1;
+  const entry = radioOutputHistory.stack[radioOutputHistory.index];
+  textarea.value = entry.value;
+  textarea.focus();
+  textarea.setSelectionRange(entry.start, entry.end);
+  updateRadioOutputUndoRedoButtons();
+}
+
+function applyCaseToRadioOutput(mode) {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea) return;
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  if (start === end) {
+    showToast('Выделите текст для изменения регистра', 'info');
+    return;
+  }
+  const val = textarea.value;
+  const prefix = val.slice(0, start).trimEnd();
+  const lastCh = prefix.length > 0 ? prefix[prefix.length - 1] : '';
+  const sentenceState = {
+    atSentenceStart: prefix.length === 0 || /[.!?\n]/.test(lastCh)
+  };
+  const selected = val.slice(start, end);
+  const transformed = transformCaseText(selected, mode, sentenceState);
+  textarea.value = val.slice(0, start) + transformed + val.slice(end);
+  textarea.focus();
+  textarea.setSelectionRange(start, start + transformed.length);
+  recordRadioOutputHistory();
+}
+
+function insertSymbolInRadioOutput(symbol) {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea) return;
+  textarea.focus();
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const val = textarea.value;
+
+  if (symbol === '«»') {
+    if (start !== end) {
+      const wrapped = `«${val.slice(start, end)}»`;
+      textarea.value = val.slice(0, start) + wrapped + val.slice(end);
+      textarea.setSelectionRange(start + wrapped.length, start + wrapped.length);
+    } else {
+      textarea.value = val.slice(0, start) + '«»' + val.slice(end);
+      textarea.setSelectionRange(start + 1, start + 1);
+    }
+  } else {
+    textarea.value = val.slice(0, start) + symbol + val.slice(end);
+    const pos = start + symbol.length;
+    textarea.setSelectionRange(pos, pos);
+  }
+  recordRadioOutputHistory();
+}
+
+function cleanRadioOutputWhitespace() {
+  const textarea = document.getElementById('radio-output-editor-textarea');
+  if (!textarea) return;
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const hasSelection = start !== end;
+  const val = textarea.value;
+
+  if (hasSelection) {
+    const cleaned = cleanTextWhitespace(val.slice(start, end));
+    textarea.value = val.slice(0, start) + cleaned + val.slice(end);
+    textarea.focus();
+    textarea.setSelectionRange(start, start + cleaned.length);
+  } else {
+    textarea.value = cleanTextWhitespace(val);
+    textarea.focus();
+  }
+  recordRadioOutputHistory();
+  showToast(hasSelection ? 'Лишние пробелы в выделении удалены' : 'Лишние пробелы и пустые строки очищены', 'success');
+}
 
 function openLargeTextEditorModal({ title, value, onSave }) {
   editingRadioOptionState = { customOnSave: onSave };
@@ -2566,6 +2739,7 @@ function openLargeTextEditorModal({ title, value, onSave }) {
   if (textarea) {
     textarea.value = value || '';
   }
+  resetRadioOutputHistory(value || '');
 
   const card = document.getElementById('modal-radio-output-card');
   const workspace = document.querySelector('.editor-main-grid');
@@ -2602,6 +2776,7 @@ function openRadioOutputEditor(blockId, optIdx, fromGraph = false) {
   if (textarea) {
     textarea.value = opt.output || '';
   }
+  resetRadioOutputHistory(opt.output || '');
 
   const card = document.getElementById('modal-radio-output-card');
   const workspace = document.querySelector('.editor-main-grid');
@@ -3243,7 +3418,11 @@ function renderCanvasFromBlocks(blocks) {
             continue;
           }
         }
-        canvas.appendChild(document.createTextNode(part));
+        const span = document.createElement('span');
+        span.innerHTML = renderSafeRichHtml(part);
+        while (span.firstChild) {
+          canvas.appendChild(span.firstChild);
+        }
       }
     } else {
       canvas.appendChild(createPillElement(b));
@@ -3378,7 +3557,9 @@ async function selectTemplate(templateId) {
   folderSelect.value = template.folder_id || '';
 
   // Breadcrumbs & Title & Trigger
-  document.getElementById('tpl-breadcrumb-id').innerText = template.file_name || template.id;
+  const breadcrumbEl = document.getElementById('tpl-breadcrumb-id');
+  if (breadcrumbEl) breadcrumbEl.innerText = template.file_name || template.id;
+  if (folderSelect) folderSelect.title = `Папка шаблона (${template.file_name || template.id})`;
   document.getElementById('tpl-title-input').value = template.title || '';
   document.getElementById('tpl-trigger-input').value = template.trigger || '';
   updateTriggerConflictWarning(template.trigger || '');
@@ -3417,7 +3598,11 @@ async function selectTemplate(templateId) {
             continue;
           }
         }
-        canvas.appendChild(document.createTextNode(part));
+        const span = document.createElement('span');
+        span.innerHTML = renderSafeRichHtml(part);
+        while (span.firstChild) {
+          canvas.appendChild(span.firstChild);
+        }
       }
     } else {
       canvas.appendChild(createPillElement(b));
@@ -3469,7 +3654,7 @@ async function runSelectedTemplate() {
 
 // Copy preview text
 async function copySelectedPreview() {
-  const text = document.getElementById('main-preview-text').innerText;
+  const text = lastRenderedPreviewRaw || document.getElementById('main-preview-text').innerText;
   if (!text) return;
   if (window.pywebview && window.pywebview.api) {
     await window.pywebview.api.copy_to_clipboard(text);
@@ -4820,6 +5005,22 @@ function initListeners() {
       openRenameFolderModal(id);
     } else if (action === 'cm-folder-trigger-key' && id) {
       openFolderTriggerKeyModal(id);
+    } else if (action === 'cm-toggle-collapsed-default' && id) {
+      const f = folders.find(fold => fold.id === id);
+      if (f && window.pywebview && window.pywebview.api) {
+        const nextVal = !f.collapsed_by_default;
+        try {
+          await window.pywebview.api.set_folder_collapsed_by_default(id, nextVal);
+          f.collapsed_by_default = nextVal;
+          if (nextVal) {
+            folderCollapsedState[id] = true;
+          }
+          renderTree(document.getElementById('tree-search-input')?.value || '');
+          showToast(nextVal ? 'Папка будет сворачиваться при каждом запуске' : 'Сворачивание при запуске отключено', 'success');
+        } catch (err) {
+          showToast('Не удалось обновить настройку папки', 'error');
+        }
+      }
     } else if (action === 'cm-delete-folder' && id) {
       openDeleteFolderModal(id);
     } else if (action === 'cm-rename-template' && id) {
@@ -4834,12 +5035,90 @@ function initListeners() {
   });
 
   document.getElementById('btn-save-radio-output')?.addEventListener('click', saveRadioOutputEditor);
-  document.getElementById('radio-output-editor-textarea')?.addEventListener('keydown', (e) => {
+  const radioOutTextarea = document.getElementById('radio-output-editor-textarea');
+  radioOutTextarea?.addEventListener('input', recordRadioOutputHistory);
+  radioOutTextarea?.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       saveRadioOutputEditor();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoRadioOutput();
+      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redoRadioOutput();
+      }
     }
   });
+
+  const radioToolbar = document.getElementById('radio-output-text-toolbar');
+  if (radioToolbar) {
+    radioToolbar.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button')) {
+        e.preventDefault(); // Keep textarea selection & focus intact
+      }
+    });
+    document.getElementById('btn-radio-output-undo')?.addEventListener('click', undoRadioOutput);
+    document.getElementById('btn-radio-output-redo')?.addEventListener('click', redoRadioOutput);
+    radioToolbar.querySelectorAll('.btn-toolbar-fmt[data-rich-tag]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tag = btn.getAttribute('data-rich-tag');
+        const ta = document.getElementById('radio-output-editor-textarea');
+        if (!ta || !tag) return;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const val = ta.value;
+        if (start === end) {
+          const ins = `<${tag}></${tag}>`;
+          ta.value = val.slice(0, start) + ins + val.slice(end);
+          ta.focus();
+          ta.setSelectionRange(start + tag.length + 2, start + tag.length + 2);
+        } else {
+          const sel = val.slice(start, end);
+          const openT = `<${tag}>`;
+          const closeT = `</${tag}>`;
+          let replacement;
+          if (sel.startsWith(openT) && sel.endsWith(closeT) && sel.length >= openT.length + closeT.length) {
+            replacement = sel.slice(openT.length, sel.length - closeT.length);
+          } else {
+            replacement = `${openT}${sel}${closeT}`;
+          }
+          ta.value = val.slice(0, start) + replacement + val.slice(end);
+          ta.focus();
+          ta.setSelectionRange(start, start + replacement.length);
+        }
+        recordRadioOutputHistory();
+      });
+    });
+    radioToolbar.querySelectorAll('.btn-toolbar-fmt[data-case]').forEach(btn => {
+      btn.addEventListener('click', () => applyCaseToRadioOutput(btn.getAttribute('data-case')));
+    });
+    radioToolbar.querySelectorAll('.btn-toolbar-sym[data-symbol]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        insertSymbolInRadioOutput(btn.getAttribute('data-symbol'));
+        const pop = document.getElementById('radio-symbols-popover');
+        if (pop) pop.style.display = 'none';
+      });
+    });
+    const radioSymBtn = document.getElementById('btn-radio-symbols-dropdown');
+    const radioSymPop = document.getElementById('radio-symbols-popover');
+    if (radioSymBtn && radioSymPop) {
+      radioSymBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        radioSymPop.style.display = radioSymPop.style.display === 'none' ? 'grid' : 'none';
+      });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#radio-output-text-toolbar .toolbar-dropdown-wrap')) {
+          radioSymPop.style.display = 'none';
+        }
+      });
+    }
+    document.getElementById('btn-radio-clean-whitespace')?.addEventListener('click', cleanRadioOutputWhitespace);
+  }
 
   // Folder trigger key modal
   document.getElementById('btn-submit-folder-trigger-key')?.addEventListener('click', async () => {
@@ -5288,6 +5567,18 @@ function initListeners() {
       }
     });
 
+    textToolbar.querySelectorAll('.btn-toolbar-fmt[data-rich-cmd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cmd = btn.getAttribute('data-rich-cmd');
+        const canvas = document.getElementById('editor-canvas');
+        if (!canvas || !cmd) return;
+        canvas.focus();
+        document.execCommand(cmd, false, null);
+        saveCaretRange();
+        notifyCanvasChanged();
+      });
+    });
+
     textToolbar.querySelectorAll('.btn-toolbar-fmt[data-case]').forEach(btn => {
       btn.addEventListener('click', () => {
         applyCaseToSelection(btn.getAttribute('data-case'));
@@ -5515,60 +5806,54 @@ function renderTreeEditorModal(autoFit = false) {
 
   const NODE_W = 200;
   const NODE_H = 74;
-  const GAP_X = 28;
-  const GAP_Y = 76;
+  const GAP_X = 116;
+  const GAP_Y = 18;
   const pos = {};
   const laidOut = new Set();
 
-  function measureSubtreeWidth(id, seen = new Set()) {
-    if (seen.has(id)) return NODE_W;
+  function measureSubtreeHeight(id, seen = new Set()) {
+    if (seen.has(id)) return NODE_H;
     seen.add(id);
     const kids = childrenMap[id] || [];
-    if (kids.length === 0) return NODE_W;
+    if (kids.length === 0) return NODE_H;
     let sum = 0;
     kids.forEach((k, idx) => {
-      sum += measureSubtreeWidth(k.id, seen);
-      if (idx > 0) sum += GAP_X;
+      sum += measureSubtreeHeight(k.id, seen);
+      if (idx > 0) sum += GAP_Y;
     });
-    return Math.max(NODE_W, sum);
+    return Math.max(NODE_H, sum);
   }
 
   function layoutSubtree(id, leftX, topY) {
     if (laidOut.has(id)) return;
     laidOut.add(id);
-    const subW = measureSubtreeWidth(id);
-    pos[id] = { x: leftX + (subW - NODE_W) / 2, y: topY };
+    const subH = measureSubtreeHeight(id);
+    pos[id] = { x: leftX, y: topY + (subH - NODE_H) / 2 };
     const kids = childrenMap[id] || [];
-    let curX = leftX;
+    let curY = topY;
     kids.forEach(k => {
-      const kw = measureSubtreeWidth(k.id);
-      layoutSubtree(k.id, curX, topY + NODE_H + GAP_Y);
-      curX += kw + GAP_X;
+      const kh = measureSubtreeHeight(k.id);
+      layoutSubtree(k.id, leftX + NODE_W + GAP_X, curY);
+      curY += kh + GAP_Y;
     });
   }
 
-  // Separate branching trees from standalone roots so huge templates stay compact
-  const branchingRoots = roots.filter(r => (childrenMap[r.id] || []).length > 0);
-  const leafRoots = roots.filter(r => (childrenMap[r.id] || []).length === 0);
-
-  let curTreeX = 0;
-  branchingRoots.forEach(r => {
-    const w = measureSubtreeWidth(r.id);
-    layoutSubtree(r.id, curTreeX, 0);
-    curTreeX += w + GAP_X * 1.5;
+  // Keep all root/independent tags on the left in exact protocol top-to-bottom order;
+  // dependent tags branch out horizontally from left to right.
+  let curRootY = 0;
+  roots.forEach(r => {
+    const h = measureSubtreeHeight(r.id);
+    layoutSubtree(r.id, 0, curRootY);
+    curRootY += h + GAP_Y;
   });
 
-  // Arrange standalone roots neatly in rows to the right or below
-  const startLeafX = branchingRoots.length > 0 ? 0 : 0;
-  let leafBaseY = 0;
-  Object.values(pos).forEach(p => {
-    if (p.y + NODE_H + GAP_Y > leafBaseY) leafBaseY = p.y + NODE_H + GAP_Y;
-  });
-  const colsPerRow = Math.max(4, Math.ceil(Math.sqrt(leafRoots.length)));
-  leafRoots.forEach((r, idx) => {
-    const col = idx % colsPerRow;
-    const row = Math.floor(idx / colsPerRow);
-    layoutSubtree(r.id, startLeafX + col * (NODE_W + GAP_X), leafBaseY + row * (NODE_H + 24));
+  // Safety fallback for any unvisited cyclic nodes
+  allBlocks.forEach(b => {
+    if (!laidOut.has(b.id)) {
+      const h = measureSubtreeHeight(b.id);
+      layoutSubtree(b.id, 0, curRootY);
+      curRootY += h + GAP_Y;
+    }
   });
 
   const typeMap = {
@@ -5633,22 +5918,23 @@ function renderTreeEditorModal(autoFit = false) {
     const cPos = pos[b.id];
     if (!pPos || !cPos) return;
 
-    const x1 = pPos.x + NODE_W / 2;
-    const y1 = pPos.y + NODE_H;
-    const x2 = cPos.x + NODE_W / 2;
-    const y2 = cPos.y;
-    const midY = (y1 + y2) / 2;
+    const x1 = pPos.x + NODE_W;
+    const y1 = pPos.y + NODE_H / 2;
+    const x2 = cPos.x;
+    const y2 = cPos.y + NODE_H / 2;
+    const midX = (x1 + x2) / 2;
 
     const condInfo = getPillConditionBadgeInfo(b);
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+    path.setAttribute('d', `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`);
     path.setAttribute('class', `graph-edge-path${condInfo && condInfo.broken ? ' is-broken' : ''}`);
     edgesSvg.appendChild(path);
 
     const lbl = document.createElement('div');
     lbl.className = `graph-edge-label${condInfo && condInfo.broken ? ' is-broken' : ''}`;
-    lbl.style.left = `${(x1 + x2) / 2}px`;
-    lbl.style.top = `${midY}px`;
+    lbl.style.left = `${midX}px`;
+    lbl.style.top = `${(y1 + y2) / 2}px`;
+    lbl.style.maxWidth = `${GAP_X - 18}px`;
     const eqText = b.show_if.operator === 'range'
       ? `${b.show_if.min ?? ''}..${b.show_if.max ?? ''}`
       : (b.show_if.equals !== undefined && String(b.show_if.equals).trim() !== '' ? String(b.show_if.equals) : 'укажите!');
@@ -6052,6 +6338,10 @@ function openTreeEditorModal() {
       document.getElementById('prop-show-if-val-container').innerHTML = '';
       updatePillVisual(selectedBlockId);
       updateRelatedPillHighlights(selectedBlockId);
+    }
+    const relBadge = document.getElementById('inspector-relation-badge');
+    if (relBadge) {
+      relBadge.style.display = (b.show_if && b.show_if.field_id) ? 'inline-flex' : 'none';
     }
     updateLivePreview();
     recordEditorHistory(true);
